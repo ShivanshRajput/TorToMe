@@ -23,9 +23,11 @@ add_executable(tor_to_me
     src/config.cpp
     src/app_config.cpp
     src/notify.cpp
+    src/terminal_input.cpp
     src/torrent_engine.cpp
     src/ui.cpp
     ui/display.cpp
+    ui/file_selector.cpp
     ui/progress_bar.cpp
     ui/peer_table.cpp
 )

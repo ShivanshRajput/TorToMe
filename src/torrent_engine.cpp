@@ -2,9 +2,12 @@
 #include "app_config.h"
 #include "config.h"
 #include "notify.h"
+#include "terminal_input.h"
 #include "ui.h"
+#include "../ui/file_selector.hpp"
 
 #include <libtorrent/alert_types.hpp>
+#include <libtorrent/download_priority.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/read_resume_data.hpp>
@@ -15,6 +18,7 @@
 #include <libtorrent/write_resume_data.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <csignal>
 #include <deque>
@@ -112,7 +116,11 @@ struct TorrentEngine::Impl {
     bool completed = false;
     bool download_timer_started = false;
     bool user_paused = false;
+    bool quit_requested = false;
+    bool resumed_from_state = false;
     bool resume_saved_ack = false;
+    int peer_sort_mode = 0; // 0 = Down speed, 1 = Progress, 2 = Up speed
+    TerminalInput* active_term = nullptr;
     std::string torrent_hash_hex;
     fs::path resume_file_path;
     std::chrono::steady_clock::time_point download_start_time{};
@@ -174,6 +182,30 @@ struct TorrentEngine::Impl {
         th.resume();
     }
 
+    void set_download_limit_bps(int bps) {
+        opts.dlimit_bps = bps > 0 ? bps : 0;
+        if (!ses) return;
+        lt::settings_pack sp;
+        sp.set_int(lt::settings_pack::download_rate_limit, opts.dlimit_bps);
+        ses->apply_settings(sp);
+    }
+
+    const char* peer_sort_label() const {
+        switch (peer_sort_mode) {
+            case 1:  return "Progress%";
+            case 2:  return "Up↑";
+            default: return "Down↓";
+        }
+    }
+
+    void print_live_controls() const {
+        std::cout << "\n\033[2m"
+                  << "[p] " << (user_paused ? "Resume" : "Pause")
+                  << "  [v] Peers  [s] Sort: " << peer_sort_label()
+                  << "  [+/-] Limit  [0] Unlimited  [q] Quit  (Ctrl+C exits)"
+                  << "\033[0m\n" << std::flush;
+    }
+
     void set_resume_identity(const lt::info_hash_t& ih) {
         torrent_hash_hex = info_hash_to_hex(ih);
         resume_file_path = fs::path(get_resume_dir()) / (torrent_hash_hex + ".fastresume");
@@ -227,33 +259,83 @@ struct TorrentEngine::Impl {
         }
     }
 
-    bool verify_disk_space_once() {
+    bool verify_metadata_and_select_files() {
         if (metadata_checked || !th.is_valid()) return true;
         auto ti = th.torrent_file();
         if (!ti) return true;
 
         metadata_checked = true;
+
+        // If this is a fresh multi-file torrent on an interactive terminal, let user pick files
+        long long selected_bytes = static_cast<long long>(ti->total_size());
+        if (!resumed_from_state && ti->num_files() > 1 && TerminalInput::is_tty()) {
+            pause_torrent();
+            bool was_active = (active_term && active_term->is_active());
+            if (was_active) active_term->restore();
+
+            const lt::file_storage& fs_info = ti->files();
+            std::vector<ui::FileEntry> entries;
+            entries.reserve(static_cast<std::size_t>(ti->num_files()));
+            for (int i = 0; i < ti->num_files(); ++i) {
+                lt::file_index_t idx{i};
+                ui::FileEntry fe;
+                fe.path = fs_info.file_path(idx);
+                fe.size_bytes = fs_info.file_size(idx);
+                fe.selected = true;
+                entries.push_back(std::move(fe));
+            }
+
+            long long free_bytes = get_free_space_bytes(opts.save_path);
+            bool confirmed = ui::selectFilesInteractive(ti->name(), entries, free_bytes);
+            if (!confirmed) {
+                quit_requested = true;
+                running = false;
+                return false;
+            }
+
+            std::vector<lt::download_priority_t> priorities;
+            priorities.reserve(entries.size());
+            selected_bytes = 0;
+            int kept = 0;
+            for (const auto& fe : entries) {
+                if (fe.selected) {
+                    priorities.push_back(lt::default_priority);
+                    selected_bytes += fe.size_bytes;
+                    ++kept;
+                } else {
+                    priorities.push_back(lt::dont_download);
+                }
+            }
+            th.prioritize_files(priorities);
+            resume_torrent();
+            log_event("Selected " + std::to_string(kept) + " / " + std::to_string(entries.size()) + " files.");
+
+            if (was_active) active_term->enable();
+        }
+
         if (!download_timer_started) {
             download_start_time = std::chrono::steady_clock::now();
             download_timer_started = true;
         }
 
         lt::torrent_status s = th.status();
-        long long required = s.total_wanted > 0 ? static_cast<long long>(s.total_wanted)
-                                                : static_cast<long long>(ti->total_size());
-        long long remaining = std::max(0LL, required - static_cast<long long>(s.total_wanted_done));
+        long long remaining = std::max(0LL, selected_bytes - static_cast<long long>(s.total_wanted_done));
         long long free_bytes = get_free_space_bytes(opts.save_path);
         if (free_bytes >= 0 && remaining > 0 && free_bytes < remaining) {
             pause_torrent();
+            bool was_active = (active_term && active_term->is_active());
+            if (was_active) active_term->restore();
             log_event("Low disk space! Download paused pending confirmation.");
             bool proceed = ui::confirmInsufficientSpace(ti->name(), remaining, free_bytes, opts.save_path);
             if (!proceed) {
                 log_event("Cancelled due to insufficient disk space.");
+                quit_requested = true;
                 running = false;
                 return false;
             }
             resume_torrent();
             log_event("Continuing despite low disk space warning.");
+            if (was_active) active_term->enable();
         }
         return true;
     }
@@ -287,6 +369,7 @@ struct TorrentEngine::Impl {
                 lt::add_torrent_params resumed = lt::read_resume_data(resume_buf, rec);
                 if (!rec) {
                     params = std::move(resumed);
+                    resumed_from_state = true;
                     log_event("Resuming download from saved state.");
                 } else {
                     log_event("Ignoring unreadable resume file.");
@@ -313,7 +396,7 @@ struct TorrentEngine::Impl {
             } else if (auto* mr = lt::alert_cast<lt::metadata_received_alert>(a)) {
                 auto ti = mr->handle.torrent_file();
                 log_event("Metadata received: " + (ti ? ti->name() : std::string("(unknown)")));
-                verify_disk_space_once();
+                verify_metadata_and_select_files();
                 request_resume_save();
             } else if (auto* sr = lt::alert_cast<lt::save_resume_data_alert>(a)) {
                 if (!completed && !resume_file_path.empty()) {
@@ -351,7 +434,7 @@ TorrentEngine::~TorrentEngine() {
 bool TorrentEngine::start() {
     if (!impl_) return false;
     if (!impl_->add_source()) return false;
-    if (impl_->th.torrent_file() && !impl_->verify_disk_space_once()) {
+    if (impl_->th.torrent_file() && !impl_->verify_metadata_and_select_files()) {
         return false;
     }
     return true;
@@ -361,9 +444,66 @@ void TorrentEngine::loop() {
     using namespace std::chrono_literals;
     auto fallback_start_time = std::chrono::steady_clock::now();
 
+    TerminalInput term_in;
+    term_in.enable();
+    impl_->active_term = &term_in;
+
     ui::init();
+    bool force_redraw = true;
+    auto last_draw = std::chrono::steady_clock::now() - 2s;
 
     while (impl_->running && !g_sigint) {
+        // 1) Process live keyboard controls (non-blocking 100ms poll)
+        KeyEvent ev = term_in.poll_key(force_redraw ? 0 : 100);
+        if (ev.type == KeyType::Char) {
+            char c = static_cast<char>(std::tolower(static_cast<unsigned char>(ev.ch)));
+            if (c == 'p') {
+                if (impl_->user_paused) {
+                    impl_->resume_torrent();
+                    impl_->log_event("Resumed download.");
+                } else {
+                    impl_->pause_torrent();
+                    impl_->log_event("Paused download.");
+                }
+                force_redraw = true;
+            } else if (c == 'v') {
+                impl_->opts.verbose = !impl_->opts.verbose;
+                impl_->log_event(impl_->opts.verbose ? "Peer table shown." : "Peer table hidden.");
+                force_redraw = true;
+            } else if (c == 's') {
+                impl_->peer_sort_mode = (impl_->peer_sort_mode + 1) % 3;
+                impl_->log_event(std::string("Sorted peers by: ") + impl_->peer_sort_label());
+                force_redraw = true;
+            } else if (ev.ch == '+' || ev.ch == '=') {
+                if (impl_->opts.dlimit_bps <= 0) {
+                    impl_->log_event("Download limit is already unlimited.");
+                } else {
+                    int next_bps = impl_->opts.dlimit_bps + 250000; // +2 Mbps
+                    impl_->set_download_limit_bps(next_bps);
+                    impl_->log_event("Download limit raised to " +
+                                     format_mbps_limit(static_cast<double>(next_bps) / 125000.0));
+                }
+                force_redraw = true;
+            } else if (ev.ch == '-' || ev.ch == '_') {
+                int next_bps = (impl_->opts.dlimit_bps <= 0)
+                                   ? 1250000 // Start capping at 10 Mbps
+                                   : std::max(125000, impl_->opts.dlimit_bps - 250000); // Min 1 Mbps
+                impl_->set_download_limit_bps(next_bps);
+                impl_->log_event("Download limit set to " +
+                                 format_mbps_limit(static_cast<double>(next_bps) / 125000.0));
+                force_redraw = true;
+            } else if (c == '0') {
+                impl_->set_download_limit_bps(0);
+                impl_->log_event("Download limit set to unlimited.");
+                force_redraw = true;
+            } else if (c == 'q') {
+                impl_->quit_requested = true;
+                impl_->running = false;
+                break;
+            }
+        }
+
+        // 2) Drain libtorrent alerts
         std::vector<lt::alert*> alerts;
         impl_->ses->pop_alerts(&alerts);
         if (!alerts.empty()) impl_->handle_alerts(alerts);
@@ -371,7 +511,8 @@ void TorrentEngine::loop() {
 
         // Also catch metadata availability even if alert arrived early
         if (impl_->th.is_valid() && impl_->th.torrent_file() && !impl_->metadata_checked) {
-            if (!impl_->verify_disk_space_once()) break;
+            if (!impl_->verify_metadata_and_select_files()) break;
+            force_redraw = true;
         }
 
         // Periodic checkpoint every 30s so abrupt shutdowns lose minimal progress
@@ -380,6 +521,14 @@ void TorrentEngine::loop() {
             impl_->request_resume_save();
             impl_->last_resume_save = std::chrono::steady_clock::now();
         }
+
+        // 3) Redraw once per second (or immediately after a keypress)
+        auto now = std::chrono::steady_clock::now();
+        if (!force_redraw && (now - last_draw < 1s)) {
+            continue;
+        }
+        force_redraw = false;
+        last_draw = now;
 
         ui::clear();
 
@@ -399,7 +548,7 @@ void TorrentEngine::loop() {
             long long remaining_bytes = static_cast<long long>(s.total_wanted) -
                                         static_cast<long long>(s.total_wanted_done);
             int eta_seconds = -1;
-            if (!s.is_finished && remaining_bytes > 0 && impl_->smoothed_down_bps > 100.0) {
+            if (!s.is_finished && !impl_->user_paused && remaining_bytes > 0 && impl_->smoothed_down_bps > 100.0) {
                 eta_seconds = static_cast<int>(static_cast<double>(remaining_bytes) / impl_->smoothed_down_bps);
             }
 
@@ -459,6 +608,21 @@ void TorrentEngine::loop() {
                     pi.interested = (p.flags & lt::peer_info::interesting) != 0;
                     out.push_back(pi);
                 }
+
+                if (impl_->peer_sort_mode == 1) {
+                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                        return a.progress > b.progress;
+                    });
+                } else if (impl_->peer_sort_mode == 2) {
+                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                        return a.up_kBps > b.up_kBps;
+                    });
+                } else {
+                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                        return a.down_kBps > b.down_kBps;
+                    });
+                }
+
                 ui::showPeers(out, s.num_peers, true);
             } else {
                 std::vector<ui::PeerInfo> empty;
@@ -478,7 +642,7 @@ void TorrentEngine::loop() {
                 }
                 impl_->running = false;
             } else {
-                std::cout << "\n\033[2mPress Ctrl+C to stop and exit safely.\033[0m\n";
+                impl_->print_live_controls();
             }
         } else {
             ui::DownloadStats stats;
@@ -490,14 +654,15 @@ void TorrentEngine::loop() {
             std::vector<ui::PeerInfo> empty;
             ui::showPeers(empty, 0, impl_->opts.verbose);
             ui::showEventLog(impl_->event_log);
-            std::cout << "\n\033[2mPress Ctrl+C to stop and exit safely.\033[0m\n";
+            impl_->print_live_controls();
         }
-
-        std::this_thread::sleep_for(1s);
     }
 
+    term_in.restore();
+    impl_->active_term = nullptr;
+
     // Handle completion when torrent_finished_alert ended the loop before the render tick
-    if (!g_sigint && impl_->th.is_valid()) {
+    if (!g_sigint && !impl_->quit_requested && impl_->th.is_valid()) {
         lt::torrent_status s = impl_->th.status();
         if (s.is_finished && !impl_->finish_notified) {
             impl_->completed = true;
@@ -522,7 +687,7 @@ void TorrentEngine::loop() {
     if (impl_->completed) {
         impl_->cleanup_temp_files();
         std::cout << "\nCleaned up temporary resume files.\n";
-    } else if (g_sigint) {
+    } else if (g_sigint || impl_->quit_requested) {
         impl_->flush_resume_on_exit();
         std::cout << "\nStopped safely. Progress saved — re-run the same torrent to resume.\n"
                   << "Partial files: " << impl_->opts.save_path << "\n";
