@@ -134,6 +134,7 @@ int main(int argc, char* argv[]) {
     opts.dlimit_bps = dlimit_bps;
     opts.ulimit_bps = ulimit_bps;
     opts.verbose = show_peers;
+    opts.notify_on_finish = cfg.notify_on_finish;
 
     TorrentEngine engine(opts);
     if (!engine.start()) return 1;

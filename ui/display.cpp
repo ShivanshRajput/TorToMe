@@ -349,26 +349,49 @@ int promptShowPeers(bool show_step, bool default_yes) {
     }
 }
 
-void showDownloadStatus(const std::string& name,
-                        double progress_percent,
-                        double downloaded_MB,
-                        double total_MB,
-                        double down_kBps,
-                        double up_kBps) {
-    // delegate to progress_bar renderer
-    renderProgressBar(name, progress_percent, downloaded_MB, total_MB, down_kBps, up_kBps);
+bool confirmInsufficientSpace(const std::string& torrent_name,
+                              long long required_bytes,
+                              long long available_bytes,
+                              const std::string& save_path) {
+    std::cout << "\n";
+    drawBox("Warning · Low Disk Space", {
+        "Torrent:   " + torrent_name,
+        "Folder:    " + save_path,
+        "Required:  " + formatBytes(required_bytes),
+        "Available: " + formatBytes(available_bytes),
+        "Continue downloading anyway? [y/N]"
+    });
+    std::cout << BOLD << GREEN << "› " << RESET << std::flush;
+    std::string input;
+    if (!std::getline(std::cin, input)) return false;
+    input = trim(std::move(input));
+    std::transform(input.begin(), input.end(), input.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return input == "y" || input == "yes";
+}
+
+void showDownloadStatus(const DownloadStats& stats) {
+    renderProgressBar(stats);
 }
 
 void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_enabled) {
     if (!table_enabled) {
-        std::cout << "\nPeers: " << (total_peers >= 0 ? total_peers : 0) << " (peer table hidden)\n\n";
+        std::cout << "\nPeers: " << (total_peers >= 0 ? total_peers : 0) << " (peer table hidden)\n";
         return;
     }
     if (peers.empty()) {
-        std::cout << "\nActive Peers: waiting for peers...\n\n";
+        std::cout << "\nActive Peers: waiting for peers...\n";
         return;
     }
     renderPeerTable(peers);
+}
+
+void showEventLog(const std::deque<std::string>& events) {
+    if (events.empty()) return;
+    std::cout << "\n" << DIM << "Recent events:" << RESET << "\n";
+    for (const auto& ev : events) {
+        std::cout << DIM << "  • " << ev << RESET << "\n";
+    }
 }
 
 void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start) {

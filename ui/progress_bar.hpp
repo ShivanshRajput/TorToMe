@@ -4,13 +4,25 @@
 #include <string>
 
 namespace ui {
-    // Render a single-line progress bar with stats.
-    void renderProgressBar(const std::string &name,
-                           double progress_percent,     // 0..100
-                           double downloaded_MB,
-                           double total_MB,
-                           double down_kBps,
-                           double up_kBps);
-}
+
+struct DownloadStats {
+    std::string name = "(unknown)";
+    std::string state = "Fetching metadata";
+    double progress_percent = 0.0; // 0..100
+    long long done_bytes = 0;
+    long long total_bytes = 0;
+    double down_kBps = 0.0;
+    double up_kBps = 0.0;
+    int eta_seconds = -1; // -1 = unknown / stalled
+    int seeders = 0;
+    int peers = 0;
+    int dlimit_bps = 0;   // 0 = unlimited
+    int ulimit_bps = 0;   // 0 = unlimited
+};
+
+// Render progress bar with real state, ETA, seeders/peers, and active limits.
+void renderProgressBar(const DownloadStats& stats);
+
+} // namespace ui
 
 #endif // UI_PROGRESS_BAR_HPP

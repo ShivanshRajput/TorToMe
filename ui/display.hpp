@@ -3,9 +3,10 @@
 
 #include "progress_bar.hpp"
 #include "peer_table.hpp"
+#include <chrono>
+#include <deque>
 #include <string>
 #include <vector>
-#include <chrono>
 
 namespace ui {
 
@@ -35,16 +36,17 @@ bool promptFirstRunSetup(std::string& default_path,
                          double& default_dlimit_mbps,
                          double& default_ulimit_mbps,
                          const std::string& config_file_path);
+// Warn when torrent exceeds free disk space (returns true to continue anyway)
+bool confirmInsufficientSpace(const std::string& torrent_name,
+                              long long required_bytes,
+                              long long available_bytes,
+                              const std::string& save_path);
 
 // displays
-void showDownloadStatus(const std::string& name,
-                        double progress_percent,
-                        double downloaded_MB,
-                        double total_MB,
-                        double down_kBps,
-                        double up_kBps);
+void showDownloadStatus(const DownloadStats& stats);
 
 void showPeers(const std::vector<PeerInfo>& peers, int total_peers = -1, bool table_enabled = true);
+void showEventLog(const std::deque<std::string>& events);
 
 // print final summary
 void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start);

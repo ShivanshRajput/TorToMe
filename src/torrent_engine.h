@@ -10,6 +10,7 @@ struct EngineOptions {
     int ulimit_bps = 0; // bytes/sec (0 = unlimited)
     int dlimit_bps = 0; // bytes/sec (0 = unlimited)
     bool verbose = true;
+    bool notify_on_finish = true;
     std::string save_path;
     std::string source; // magnet URI or path to .torrent file
 };
