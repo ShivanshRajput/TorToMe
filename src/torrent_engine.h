@@ -7,11 +7,11 @@
 
 // EngineOptions used by main to configure engine
 struct EngineOptions {
-    int ulimit_kBps = 0;
-    int dlimit_kBps = 0;
-    bool verbose = false;
+    int ulimit_bps = 0; // bytes/sec (0 = unlimited)
+    int dlimit_bps = 0; // bytes/sec (0 = unlimited)
+    bool verbose = true;
     std::string save_path;
-    std::string magnet_uri;
+    std::string source; // magnet URI or path to .torrent file
 };
 
 class TorrentEngine {

@@ -4,6 +4,7 @@
 #include <libtorrent/session.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/torrent_info.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/torrent_status.hpp>
 #include <libtorrent/peer_info.hpp>
@@ -16,8 +17,8 @@
 
 namespace lt = libtorrent;
 
-static std::atomic<bool> g_sigint{false};
-static void sigint_handler(int) { g_sigint = true; }
+static volatile std::sig_atomic_t g_sigint = 0;
+static void sigint_handler(int) { g_sigint = 1; }
 
 struct TorrentEngine::Impl {
     EngineOptions opts;
@@ -32,8 +33,8 @@ struct TorrentEngine::Impl {
                lt::alert::error_notification |
                lt::alert::storage_notification |
                lt::alert::tracker_notification);
-        if (opts.dlimit_kBps > 0) sp.set_int(lt::settings_pack::download_rate_limit, opts.dlimit_kBps * 1024);
-        if (opts.ulimit_kBps > 0) sp.set_int(lt::settings_pack::upload_rate_limit, opts.ulimit_kBps * 1024);
+        sp.set_int(lt::settings_pack::download_rate_limit, opts.dlimit_bps > 0 ? opts.dlimit_bps : 0);
+        sp.set_int(lt::settings_pack::upload_rate_limit, opts.ulimit_bps > 0 ? opts.ulimit_bps : 0);
 
         ses = std::make_unique<lt::session>(sp);
     }
@@ -42,23 +43,25 @@ struct TorrentEngine::Impl {
         if (ses) ses.reset();
     }
 
-    void apply_rate_limits() {
-        if (!ses) return;
-        lt::settings_pack sp;
-        sp.set_int(lt::settings_pack::download_rate_limit,
-                   opts.dlimit_kBps > 0 ? opts.dlimit_kBps * 1024 : 0);
-        sp.set_int(lt::settings_pack::upload_rate_limit,
-                   opts.ulimit_kBps > 0 ? opts.ulimit_kBps * 1024 : 0);
-        ses->apply_settings(sp);
-    }
-
-    bool add_magnet() {
+    bool add_source() {
         lt::error_code ec;
-        lt::add_torrent_params params = lt::parse_magnet_uri(opts.magnet_uri, ec);
-        if (ec) {
-            std::cerr << "Failed to parse magnet: " << ec.message() << '\n';
-            return false;
+        lt::add_torrent_params params;
+
+        if (opts.source.rfind("magnet:?", 0) == 0) {
+            params = lt::parse_magnet_uri(opts.source, ec);
+            if (ec) {
+                std::cerr << "Failed to parse magnet: " << ec.message() << '\n';
+                return false;
+            }
+        } else {
+            auto ti = std::make_shared<lt::torrent_info>(opts.source, ec);
+            if (ec) {
+                std::cerr << "Failed to load .torrent file '" << opts.source << "': " << ec.message() << '\n';
+                return false;
+            }
+            params.ti = ti;
         }
+
         params.save_path = opts.save_path;
         th = ses->add_torrent(params, ec);
         if (ec) {
@@ -99,8 +102,7 @@ TorrentEngine::~TorrentEngine() {
 
 bool TorrentEngine::start() {
     if (!impl_) return false;
-    impl_->apply_rate_limits();
-    if (!impl_->add_magnet()) return false;
+    if (!impl_->add_source()) return false;
     std::cout << "Added torrent. Saving to: " << impl_->opts.save_path << '\n';
     return true;
 }

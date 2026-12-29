@@ -64,6 +64,21 @@ std::string expand_user_path(const std::string& raw_path) {
         ((path.front() == '"' && path.back() == '"') ||
          (path.front() == '\'' && path.back() == '\''))) {
         path = trim_copy(path.substr(1, path.size() - 2));
+    } else {
+        // Unescape shell-style backslash escapes from dragged-and-dropped paths on Linux/macOS
+        std::string unescaped;
+        unescaped.reserve(path.size());
+        for (std::size_t i = 0; i < path.size(); ++i) {
+            if (path[i] == '\\' && i + 1 < path.size() &&
+                (path[i + 1] == ' ' || path[i + 1] == '\'' || path[i + 1] == '"' ||
+                 path[i + 1] == '(' || path[i + 1] == ')' || path[i + 1] == '[' ||
+                 path[i + 1] == ']' || path[i + 1] == '&' || path[i + 1] == '\\')) {
+                unescaped.push_back(path[++i]);
+            } else {
+                unescaped.push_back(path[i]);
+            }
+        }
+        path = std::move(unescaped);
     }
 
     if (path.empty()) return path;
@@ -75,6 +90,19 @@ std::string expand_user_path(const std::string& raw_path) {
         }
     }
     return path;
+}
+
+bool is_existing_torrent_file(const std::string& raw_path) {
+    std::string expanded = expand_user_path(raw_path);
+    if (expanded.empty()) return false;
+    std::error_code ec;
+    if (!fs::exists(expanded, ec) || !fs::is_regular_file(expanded, ec)) {
+        return false;
+    }
+    std::string ext = fs::path(expanded).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return ext == ".torrent";
 }
 
 std::string detect_downloads_dir() {

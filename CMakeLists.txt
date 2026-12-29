@@ -1,23 +1,27 @@
-cmake_minimum_required(VERSION 3.12)
-project(TorToMe CXX)
+cmake_minimum_required(VERSION 3.16)
+project(tor_to_me VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Boost (program_options)
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+endif()
+
+# Boost (program_options) — kept for v0.2
 find_package(Boost REQUIRED COMPONENTS program_options)
 
 # libtorrent-rasterbar via pkg-config
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBTORRENT REQUIRED libtorrent-rasterbar)
 
-# include src and ui directories so headers can be found
-include_directories(${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/ui ${LIBTORRENT_INCLUDE_DIRS} ${Boost_INCLUDE_DIRS})
-link_directories(${LIBTORRENT_LIBRARY_DIRS})
+# Threads
+find_package(Threads REQUIRED)
 
-add_executable(torrent_cli
+add_executable(tor_to_me
     src/main.cpp
     src/config.cpp
+    src/app_config.cpp
     src/torrent_engine.cpp
     src/ui.cpp
     ui/display.cpp
@@ -25,12 +29,21 @@ add_executable(torrent_cli
     ui/peer_table.cpp
 )
 
-target_link_libraries(torrent_cli
+target_include_directories(tor_to_me
     PRIVATE
-        ${Boost_LIBRARIES}
-        ${LIBTORRENT_LIBRARIES}
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/ui
+        ${LIBTORRENT_INCLUDE_DIRS}
+        ${Boost_INCLUDE_DIRS}
 )
 
-# Threads
-find_package(Threads REQUIRED)
-target_link_libraries(torrent_cli PRIVATE Threads::Threads)
+target_link_directories(tor_to_me PRIVATE ${LIBTORRENT_LIBRARY_DIRS})
+
+target_link_libraries(tor_to_me
+    PRIVATE
+        Boost::program_options
+        ${LIBTORRENT_LIBRARIES}
+        Threads::Threads
+)
+
+install(TARGETS tor_to_me RUNTIME DESTINATION bin)

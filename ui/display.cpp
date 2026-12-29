@@ -1,7 +1,9 @@
 #include "display.hpp"
+#include "../src/config.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -99,24 +101,146 @@ void drawBox(const std::string& title, const std::vector<std::string>& lines) {
 void init() {
     // clear screen and print header
     std::cout << "\033[2J\033[1;1H";
-    std::cout << "\033[36m==================== TorToMe Torrent Client ====================\033[0m\n";
+    std::cout << "\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
 }
 
 void clear() {
     // Move cursor to home and clear to end — less flicker than full clear on some terminals
     std::cout << "\033[H\033[J";
-    std::cout << "\033[36m==================== TorToMe Torrent Client ====================\033[0m\n";
+    std::cout << "\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
 }
 
 void shutdown() {
     // nothing fancy for now
 }
 
-std::string promptMagnetLink() {
+namespace {
+
+bool promptMbpsValue(const std::string& title,
+                     const std::vector<std::string>& lines,
+                     double current_mbps,
+                     double& out_mbps) {
     while (true) {
         std::cout << "\n";
-        drawBox("Step 1/3 · Magnet Link", {
-            "Paste your magnet link (magnet:?xt=...) below.",
+        drawBox(title, lines);
+        std::cout << DIM << "(type 'q' to cancel)" << RESET << "\n";
+        std::cout << BOLD << GREEN << "› " << RESET << std::flush;
+
+        std::string input;
+        if (!std::getline(std::cin, input)) {
+            return false;
+        }
+        input = trim(std::move(input));
+        std::string lower = input;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+        if (lower == "q" || lower == "quit" || lower == "exit") {
+            return false;
+        }
+        if (input.empty()) {
+            out_mbps = current_mbps;
+            return true;
+        }
+
+        try {
+            std::size_t idx = 0;
+            double val = std::stod(input, &idx);
+            if (idx == input.size() && std::isfinite(val) && val >= 0.0) {
+                out_mbps = val;
+                return true;
+            }
+        } catch (...) {
+        }
+
+        std::cout << RED << "  Enter 0 for unlimited or a positive number in Mbps (e.g. 20 or 2.5)." << RESET << "\n";
+    }
+}
+
+} // namespace
+
+bool promptFirstRunSetup(std::string& default_path,
+                         double& default_dlimit_mbps,
+                         double& default_ulimit_mbps,
+                         const std::string& config_file_path) {
+    std::cout << "\n";
+    drawBox("First-Time Setup · tor_to_me", {
+        "Save your default download folder and speed limits once.",
+        "Config file: " + config_file_path,
+        "Run 'tor_to_me --setup' anytime to change these."
+    });
+
+    // Default download path
+    long long free_bytes = get_free_space_bytes(default_path);
+    std::string path_line = "  " + default_path;
+    if (free_bytes >= 0) {
+        path_line += "  (" + formatBytes(free_bytes) + " free)";
+    }
+    std::cout << "\n";
+    drawBox("Setup 1/3 · Default Download Folder", {
+        "Detected folder:",
+        path_line,
+        "Press Enter to keep, or paste a custom folder path."
+    });
+    std::cout << DIM << "(type 'q' to cancel)" << RESET << "\n";
+    std::cout << BOLD << GREEN << "› " << RESET << std::flush;
+
+    std::string path_input;
+    if (!std::getline(std::cin, path_input)) return false;
+    path_input = trim(std::move(path_input));
+    std::string lower_path = path_input;
+    std::transform(lower_path.begin(), lower_path.end(), lower_path.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower_path == "q" || lower_path == "quit" || lower_path == "exit") return false;
+    if (!path_input.empty()) {
+        default_path = expand_user_path(path_input);
+    }
+
+    // Default download speed limit (Mbps)
+    std::ostringstream dl_cur;
+    if (default_dlimit_mbps <= 0.0) {
+        dl_cur << "unlimited (0)";
+    } else {
+        dl_cur << std::fixed << std::setprecision(2) << default_dlimit_mbps << " Mbps";
+    }
+    if (!promptMbpsValue(
+            "Setup 2/3 · Default Download Speed Limit (Mbps)",
+            {
+                "Current: " + dl_cur.str() + "  (note: 8 Mbps ≈ 1 MB/s)",
+                "Press Enter to keep, or type 0 for unlimited / a value in Mbps."
+            },
+            default_dlimit_mbps,
+            default_dlimit_mbps)) {
+        return false;
+    }
+
+    // Default upload speed limit (Mbps)
+    std::ostringstream ul_cur;
+    if (default_ulimit_mbps <= 0.0) {
+        ul_cur << "unlimited (0)";
+    } else {
+        ul_cur << std::fixed << std::setprecision(2) << default_ulimit_mbps << " Mbps";
+    }
+    if (!promptMbpsValue(
+            "Setup 3/3 · Default Upload Speed Limit (Mbps)",
+            {
+                "Current: " + ul_cur.str() + "  (note: 8 Mbps ≈ 1 MB/s)",
+                "Press Enter to keep, or type 0 for unlimited / a value in Mbps."
+            },
+            default_ulimit_mbps,
+            default_ulimit_mbps)) {
+        return false;
+    }
+
+    return true;
+}
+
+std::string promptTorrentSource() {
+    while (true) {
+        std::cout << "\n";
+        drawBox("Step 1/3 · Magnet Link or .torrent File", {
+            "Paste a magnet link (magnet:?xt=...) or a .torrent file path.",
+            "Tip: you can drag and drop a .torrent file into the terminal.",
             "Type 'q' and press Enter to quit."
         });
 
@@ -126,16 +250,25 @@ std::string promptMagnetLink() {
             return "";
         }
 
-        input = stripQuotes(std::move(input));
-        if (input == "q" || input == "Q" || input == "quit" || input == "exit") {
+        std::string trimmed = trim(std::move(input));
+        std::string lower = trimmed;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower == "q" || lower == "quit" || lower == "exit") {
             return "";
         }
 
-        if (input.rfind("magnet:?", 0) == 0) {
-            return input;
+        std::string stripped = stripQuotes(trimmed);
+        if (stripped.rfind("magnet:?", 0) == 0) {
+            return stripped;
         }
 
-        std::cout << RED << "  Invalid magnet link. It should start with \"magnet:?\"." << RESET << "\n";
+        std::string expanded = expand_user_path(trimmed);
+        if (is_existing_torrent_file(expanded)) {
+            return expanded;
+        }
+
+        std::cout << RED << "  Enter a magnet link (starting with \"magnet:?\") or an existing .torrent file path." << RESET << "\n";
     }
 }
 
@@ -150,7 +283,7 @@ std::string promptDownloadPath(const std::string& default_path,
 
     std::cout << "\n";
     drawBox(title, {
-        "Detected Downloads folder:",
+        "Default download folder:",
         default_line,
         "Press Enter for default, or paste a custom folder path."
     });
@@ -163,22 +296,29 @@ std::string promptDownloadPath(const std::string& default_path,
         return "";
     }
 
-    input = stripQuotes(std::move(input));
-    if (input == "q" || input == "Q" || input == "quit" || input == "exit") {
+    std::string expanded = expand_user_path(input);
+    std::string lower = expanded;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower == "q" || lower == "quit" || lower == "exit") {
         return "";
     }
 
-    return input.empty() ? default_path : input;
+    return expanded.empty() ? default_path : expanded;
 }
 
-int promptShowPeers(bool show_step) {
+int promptShowPeers(bool show_step, bool default_yes) {
     std::string title = show_step ? "Step 3/3 · Live Peer List" : "Live Peer List";
+    std::string hint = default_yes
+        ? "Show the live peer table during download? [Y/n]"
+        : "Show the live peer table during download? [y/N]";
+    std::string sub = default_yes
+        ? "Press Enter for Yes (default), or type 'n' to hide."
+        : "Press Enter for No (default), or type 'y' to show.";
+
     while (true) {
         std::cout << "\n";
-        drawBox(title, {
-            "Show the live peer table during download? [Y/n]",
-            "Press Enter for Yes (default), or type 'n' to hide."
-        });
+        drawBox(title, {hint, sub});
 
         std::cout << DIM << "(type 'q' to quit)" << RESET << "\n";
         std::cout << BOLD << GREEN << "› " << RESET << std::flush;
@@ -192,7 +332,10 @@ int promptShowPeers(bool show_step) {
         std::transform(input.begin(), input.end(), input.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-        if (input.empty() || input == "y" || input == "yes") {
+        if (input.empty()) {
+            return default_yes ? 1 : 0;
+        }
+        if (input == "y" || input == "yes") {
             return 1;
         }
         if (input == "n" || input == "no") {
@@ -202,7 +345,7 @@ int promptShowPeers(bool show_step) {
             return -1;
         }
 
-        std::cout << RED << "  Please press Enter (Yes), type 'n' (No), or 'q' to quit." << RESET << "\n";
+        std::cout << RED << "  Please press Enter, type 'y' (Yes), 'n' (No), or 'q' to quit." << RESET << "\n";
     }
 }
 

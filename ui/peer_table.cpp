@@ -1,6 +1,7 @@
 #include "peer_table.hpp"
 #include <iostream>
 #include <iomanip>
+#include <sstream>
 
 namespace ui {
 
