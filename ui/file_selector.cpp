@@ -77,48 +77,52 @@ bool selectFilesInteractive(const std::string& torrent_name,
             }
         }
 
-        std::cout << "\033[H\033[J";
-        std::cout << CYAN << "==================== tor_to_me Torrent Client ====================" << RESET << "\n\n";
-        std::cout << BOLD << CYAN << "Select Files to Download · " << RESET << BOLD << torrent_name << RESET << "\n";
-        std::cout << DIM << "Showing " << (scroll + 1) << "-"
-                  << std::min(scroll + window_size, files.size())
-                  << " of " << files.size() << " files" << RESET << "\n\n";
+        std::ostringstream frame;
+        frame << "\033[H\033[2K" << CYAN
+              << "==================== tor_to_me Torrent Client ===================="
+              << RESET << "\n\033[2K\n";
+        frame << "\033[2K" << BOLD << CYAN << "Select Files to Download · " << RESET << BOLD << torrent_name << RESET << "\n";
+        frame << "\033[2K" << DIM << "Showing " << (scroll + 1) << "-"
+              << std::min(scroll + window_size, files.size())
+              << " of " << files.size() << " files" << RESET << "\n\033[2K\n";
 
         std::size_t end = std::min(scroll + window_size, files.size());
         for (std::size_t i = scroll; i < end; ++i) {
             bool is_cur = (i == cursor);
-            std::cout << (is_cur ? (std::string(BOLD) + CYAN + "› " + RESET) : "  ");
-            std::cout << (files[i].selected
-                              ? (std::string(GREEN) + "[x]" + RESET)
-                              : (std::string(DIM) + "[ ]" + RESET))
-                      << " ";
+            frame << "\033[2K" << (is_cur ? (std::string(BOLD) + CYAN + "› " + RESET) : "  ");
+            frame << (files[i].selected
+                          ? (std::string(GREEN) + "[x]" + RESET)
+                          : (std::string(DIM) + "[ ]" + RESET))
+                  << " ";
 
             std::string label = truncatePath(files[i].path, 52);
             if (is_cur) {
-                std::cout << BOLD << std::left << std::setw(52) << label << RESET;
+                frame << BOLD << std::left << std::setw(52) << label << RESET;
             } else if (!files[i].selected) {
-                std::cout << DIM << std::left << std::setw(52) << label << RESET;
+                frame << DIM << std::left << std::setw(52) << label << RESET;
             } else {
-                std::cout << std::left << std::setw(52) << label;
+                frame << std::left << std::setw(52) << label;
             }
-            std::cout << "  " << std::right << std::setw(9) << formatBytesShort(files[i].size_bytes) << "\n";
+            frame << "  " << std::right << std::setw(9) << formatBytesShort(files[i].size_bytes) << "\n";
         }
 
-        std::cout << "\n";
+        frame << "\033[2K\n";
         bool low_space = (free_space_bytes >= 0 && selected_bytes > free_space_bytes);
-        std::cout << "Selected: " << BOLD << selected_count << " / " << files.size() << " files" << RESET
-                  << "  (" << (low_space ? RED : GREEN) << formatBytesShort(selected_bytes) << RESET;
+        frame << "\033[2KSelected: " << BOLD << selected_count << " / " << files.size() << " files" << RESET
+              << "  (" << (low_space ? RED : GREEN) << formatBytesShort(selected_bytes) << RESET;
         if (free_space_bytes >= 0) {
-            std::cout << " / " << formatBytesShort(free_space_bytes) << " free";
+            frame << " / " << formatBytesShort(free_space_bytes) << " free";
         }
-        std::cout << ")\n";
+        frame << ")\n";
 
         if (!status_msg.empty()) {
-            std::cout << RED << status_msg << RESET << "\n";
+            frame << "\033[2K" << RED << status_msg << RESET << "\n";
         }
-        std::cout << "\n" << DIM
-                  << "[↑/↓ or j/k] Move   [Space] Toggle   [a] All   [n] None   [Enter] Confirm   [q] Cancel"
-                  << RESET << "\n" << std::flush;
+        frame << "\033[2K\n\033[2K" << DIM
+              << "[↑/↓ or j/k] Move   [Space] Toggle   [a] All   [n] None   [Enter] Confirm   [q] Cancel"
+              << RESET << "\n\033[J";
+
+        std::cout << frame.str() << std::flush;
 
         KeyEvent ev = term.poll_key(200);
         if (ev.type == KeyType::None) continue;

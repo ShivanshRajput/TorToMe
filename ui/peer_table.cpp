@@ -6,10 +6,10 @@
 namespace ui {
 
 void renderPeerTable(const std::vector<PeerInfo> &peers) {
-    std::cout << "\n" << "\033[1mActive Peers:\033[0m\n";
+    std::cout << "\033[2K\n\033[2K" << "\033[1mActive Peers:\033[0m\n";
 
     // headers
-    std::cout << std::left << std::setw(42) << "IP"   // IPv6 safe
+    std::cout << "\033[2K" << std::left << std::setw(42) << "IP"   // IPv6 safe
               << std::setw(8)  << "Port"
               << std::setw(12) << "Progress"
               << std::setw(12) << "Down(kB/s)"
@@ -18,7 +18,7 @@ void renderPeerTable(const std::vector<PeerInfo> &peers) {
               << std::setw(12) << "Interested"
               << "\n";
 
-    std::cout << std::string(108, '-') << "\n";  // adjusted separator
+    std::cout << "\033[2K" << std::string(108, '-') << "\n";  // adjusted separator
 
     int shown = 0;
     for (const auto& p : peers) {
@@ -27,7 +27,7 @@ void renderPeerTable(const std::vector<PeerInfo> &peers) {
         std::ostringstream prog;
         prog << std::fixed << std::setprecision(0) << p.progress << "%";
 
-        std::cout << std::left << std::setw(42) << p.ip
+        std::cout << "\033[2K" << std::left << std::setw(42) << p.ip
                   << std::setw(8)  << p.port
                   << std::setw(12) << prog.str()
                   << std::setw(12) << p.down_kBps
@@ -36,8 +36,6 @@ void renderPeerTable(const std::vector<PeerInfo> &peers) {
                   << std::setw(12) << (p.interested ? "Yes" : "No")
                   << "\n";
     }
-
-    std::cout << std::endl;
 }
 
 } // namespace ui

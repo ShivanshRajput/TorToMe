@@ -132,8 +132,10 @@ void renderProgressBar(const DownloadStats& stats) {
     oss << "\033[2K" << BOLD << CYAN << title << RESET
         << "  " << stateColor(stats.state) << "[" << stats.state << "]" << RESET << "\n";
 
-    oss << "\033[2K["
-        << GREEN << bar_filled << RESET;
+    oss << "\033[2K[";
+    if (filled > 0) {
+        oss << GREEN << bar_filled << RESET;
+    }
     if (show_tip) {
         oss << BOLD << '>' << RESET;
     }

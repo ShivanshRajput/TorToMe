@@ -198,11 +198,11 @@ struct TorrentEngine::Impl {
     }
 
     void print_live_controls() const {
-        std::cout << "\n\033[2m"
+        std::cout << "\033[2K\n\033[2K\033[2m"
                   << "[p] " << (user_paused ? "Resume" : "Pause")
                   << "  [v] Peers  [s] Sort: " << peer_sort_label()
                   << "  [+/-] Limit  [0] Unlimited  [q] Quit  (Ctrl+C exits)"
-                  << "\033[0m\n" << std::flush;
+                  << "\033[0m\n";
     }
 
     void set_resume_identity(const lt::info_hash_t& ih) {
@@ -476,7 +476,8 @@ void TorrentEngine::loop() {
     term_in.enable();
     impl_->active_term = &term_in;
 
-    ui::init();
+    // Enter alternate screen buffer so live redraws NEVER repeat into scrollback
+    ui::enterAltScreen();
     bool force_redraw = true;
     auto last_draw = std::chrono::steady_clock::now() - 2s;
 
@@ -558,7 +559,7 @@ void TorrentEngine::loop() {
         force_redraw = false;
         last_draw = now;
 
-        ui::clear();
+        ui::beginFrame();
 
         if (impl_->th.is_valid()) {
             lt::torrent_status s = impl_->th.status();
@@ -667,6 +668,8 @@ void TorrentEngine::loop() {
 
             if (s.is_finished) {
                 impl_->completed = true;
+                ui::endFrame();
+                ui::leaveAltScreen();
                 auto start_ref = impl_->download_timer_started ? impl_->download_start_time : fallback_start_time;
                 std::cout << "\nAll files completed.\n";
                 ui::printSummary(name, smp, start_ref);
@@ -677,6 +680,7 @@ void TorrentEngine::loop() {
                 impl_->running = false;
             } else {
                 impl_->print_live_controls();
+                ui::endFrame();
             }
         } else {
             ui::DownloadStats stats;
@@ -689,11 +693,13 @@ void TorrentEngine::loop() {
             ui::showPeers(empty, 0, impl_->opts.verbose);
             ui::showEventLog(impl_->event_log);
             impl_->print_live_controls();
+            ui::endFrame();
         }
     }
 
     term_in.restore();
     impl_->active_term = nullptr;
+    ui::leaveAltScreen();
 
     // Handle completion when torrent_finished_alert ended the loop before the render tick
     if (!g_sigint && !impl_->quit_requested && impl_->th.is_valid()) {

@@ -9,6 +9,10 @@
 #include <sstream>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace ui {
 
 namespace {
@@ -96,22 +100,54 @@ void drawBox(const std::string& title, const std::vector<std::string>& lines) {
     std::cout << CYAN << "└" << repeat("─", inner_width + 2) << "┘" << RESET << "\n";
 }
 
+bool g_in_alt_screen = false;
+
+bool stdoutIsTty() {
+#if !defined(_WIN32)
+    return isatty(STDOUT_FILENO) != 0;
+#else
+    return false;
+#endif
+}
+
 } // namespace
 
 void init() {
-    // clear screen and print header
-    std::cout << "\033[2J\033[1;1H";
-    std::cout << "\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
+    if (stdoutIsTty()) {
+        std::cout << "\033[2J\033[1;1H";
+    }
+    std::cout << "\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n" << std::flush;
+}
+
+void enterAltScreen() {
+    if (g_in_alt_screen || !stdoutIsTty()) return;
+    // Switch to alternate screen buffer and hide cursor (zero scrollback clutter & flicker)
+    std::cout << "\033[?1049h\033[?25l\033[2J\033[H" << std::flush;
+    g_in_alt_screen = true;
+}
+
+void leaveAltScreen() {
+    if (!g_in_alt_screen) return;
+    std::cout << "\033[?25h\033[?1049l" << std::flush;
+    g_in_alt_screen = false;
+}
+
+void beginFrame() {
+    // Move to top-left and overwrite lines cleanly; endFrame() erases anything below
+    std::cout << "\033[H\033[2K\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
+}
+
+void endFrame() {
+    std::cout << "\033[J" << std::flush;
 }
 
 void clear() {
-    // Move cursor to home and clear to end — less flicker than full clear on some terminals
     std::cout << "\033[H\033[J";
     std::cout << "\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
 }
 
 void shutdown() {
-    // nothing fancy for now
+    leaveAltScreen();
 }
 
 std::string promptTorrentSource() {
@@ -255,11 +291,12 @@ void showDownloadStatus(const DownloadStats& stats) {
 
 void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_enabled) {
     if (!table_enabled) {
-        std::cout << "\nPeers: " << (total_peers >= 0 ? total_peers : 0) << " (peer table hidden)\n";
+        std::cout << "\033[2K\n\033[2KPeers: " << (total_peers >= 0 ? total_peers : 0)
+                  << " (peer table hidden)\n";
         return;
     }
     if (peers.empty()) {
-        std::cout << "\nActive Peers: waiting for peers...\n";
+        std::cout << "\033[2K\n\033[2KActive Peers: waiting for peers...\n";
         return;
     }
     renderPeerTable(peers);
@@ -267,9 +304,9 @@ void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_e
 
 void showEventLog(const std::deque<std::string>& events) {
     if (events.empty()) return;
-    std::cout << "\n" << DIM << "Recent events:" << RESET << "\n";
+    std::cout << "\033[2K\n\033[2K" << DIM << "Recent events:" << RESET << "\n";
     for (const auto& ev : events) {
-        std::cout << DIM << "  • " << ev << RESET << "\n";
+        std::cout << "\033[2K" << DIM << "  • " << ev << RESET << "\n";
     }
 }
 

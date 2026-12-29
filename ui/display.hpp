@@ -21,6 +21,10 @@ struct SpeedSample {
 
 // lifecycle
 void init();
+void enterAltScreen();
+void leaveAltScreen();
+void beginFrame();
+void endFrame();
 void clear();
 void shutdown();
 
