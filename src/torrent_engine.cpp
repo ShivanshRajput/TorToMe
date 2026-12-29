@@ -174,30 +174,37 @@ void TorrentEngine::loop() {
                     pi.interested = (p.flags & lt::peer_info::interesting) != 0;
                     out.push_back(pi);
                 }
-                ui::showPeers(out);
+                ui::showPeers(out, s.num_peers, true);
             } else {
-                // show a concise "peers count" line so the UI doesn't look empty
-                std::vector<ui::PeerInfo> empty; // empty list
-                ui::showPeers(empty);
+                // show actual peer count even when peer table is hidden
+                std::vector<ui::PeerInfo> empty;
+                ui::showPeers(empty, s.num_peers, false);
             }
 
             if (s.is_finished) {
                 std::cout << "\nAll files completed.\n";
                 ui::printSummary(name.empty() ? "(unknown)" : name, smp, start_time);
                 impl_->running = false;
+            } else {
+                std::cout << "\033[2mPress Ctrl+C to stop and exit safely.\033[0m\n";
             }
         } else {
             // If torrent_handle not yet valid, show placeholder header and peer area
             ui::showDownloadStatus("(waiting for metadata)", 0.0, 0.0, 0.0, 0.0, 0.0);
             std::vector<ui::PeerInfo> empty;
-            ui::showPeers(empty);
+            ui::showPeers(empty, 0, impl_->opts.verbose);
+            std::cout << "\033[2mPress Ctrl+C to stop and exit safely.\033[0m\n";
         }
 
         std::this_thread::sleep_for(1s);
     }
 
     ui::shutdown();
-    std::cout << "\nExiting...\n";
+    if (g_sigint) {
+        std::cout << "\nStopped safely. Partial files are saved in: " << impl_->opts.save_path << "\n";
+    } else {
+        std::cout << "\nExiting...\n";
+    }
 }
 
 void TorrentEngine::stop() {

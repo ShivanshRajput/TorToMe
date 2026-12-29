@@ -1,23 +1,23 @@
 #include <boost/program_options.hpp>
-#include <filesystem>
 #include <iostream>
 
 #include "config.h"
 #include "torrent_engine.h"
+#include "ui.h"
 
 namespace po = boost::program_options;
-namespace fs = std::filesystem;
 
 int main(int argc, char* argv[]) {
     // Options
     po::options_description desc("TorToMe options");
     desc.add_options()
         ("help,h", "Show help")
-        ("url,u", po::value<std::string>()->value_name("MAGNET")->required(), "Magnet link")
+        ("url,u", po::value<std::string>()->value_name("MAGNET")->default_value(""), "Magnet link (interactive prompt if omitted)")
         ("ulimit", po::value<int>()->default_value(0), "Upload limit (kB/s)")
         ("dlimit", po::value<int>()->default_value(0), "Download limit (kB/s)")
-        ("path,p", po::value<std::string>()->default_value(""), "Download path")
-        ("verbose,v", "Verbose (peer list)");
+        ("path,p", po::value<std::string>()->default_value(""), "Download path (defaults to Downloads folder)")
+        ("verbose,v", "Show live peer list (default: on)")
+        ("no-peers", "Hide live peer list");
 
     po::variables_map vm;
     try {
@@ -34,29 +34,63 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Compute default path relative to build/run dir's parent
-    std::string project_root;
-    try {
-        project_root = fs::current_path().parent_path().string();
-    } catch (...) {
-        project_root = ".";
-    }
-    std::string default_download_path = project_root + "/downloads";
-
+    std::string magnet_uri = vm["url"].as<std::string>();
     std::string user_path = vm["path"].as<std::string>();
-    std::string download_path = get_download_path(user_path, default_download_path);
-    std::cout << "Download path: " << download_path << '\n';
+    std::string default_download_path = detect_downloads_dir();
+
+    bool has_peer_flag = vm.count("verbose") > 0 || vm.count("no-peers") > 0;
+    bool interactive = magnet_uri.empty() || user_path.empty();
+    bool prompted_url = false;
+    bool show_peers = vm.count("no-peers") == 0; // verbose peer list on by default
+
+    if (interactive) {
+        ui::init();
+    }
+
+    if (magnet_uri.empty()) {
+        prompted_url = true;
+        magnet_uri = ui::promptMagnetLink();
+        if (magnet_uri.empty()) {
+            std::cout << "Cancelled.\n";
+            return 0;
+        }
+    }
+
+    std::string chosen_path = user_path;
+    if (chosen_path.empty()) {
+        long long free_bytes = get_free_space_bytes(default_download_path);
+        chosen_path = ui::promptDownloadPath(default_download_path, free_bytes, prompted_url);
+        if (chosen_path.empty()) {
+            std::cout << "Cancelled.\n";
+            return 0;
+        }
+    }
+
+    if (interactive && !has_peer_flag) {
+        int peer_choice = ui::promptShowPeers(prompted_url);
+        if (peer_choice < 0) {
+            std::cout << "Cancelled.\n";
+            return 0;
+        }
+        show_peers = (peer_choice == 1);
+    }
+
+    std::string download_path = get_download_path(chosen_path, default_download_path);
+    if (download_path.empty()) {
+        return 1;
+    }
+    std::cout << "\nDownload path: " << download_path << '\n';
 
     if (!check_space(download_path, 0)) {
         return 1;
     }
 
     EngineOptions opts;
-    opts.magnet_uri = vm["url"].as<std::string>();
+    opts.magnet_uri = magnet_uri;
     opts.save_path = download_path;
     opts.ulimit_kBps = vm["ulimit"].as<int>();
     opts.dlimit_kBps = vm["dlimit"].as<int>();
-    opts.verbose = vm.count("verbose") > 0;
+    opts.verbose = show_peers;
 
     TorrentEngine engine(opts);
     if (!engine.start()) return 1;

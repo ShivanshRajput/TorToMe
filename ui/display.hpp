@@ -23,6 +23,14 @@ void init();
 void clear();
 void shutdown();
 
+// interactive boxed prompts
+std::string promptMagnetLink();
+std::string promptDownloadPath(const std::string& default_path,
+                               long long free_space_bytes = -1,
+                               bool show_step = true);
+// Returns 1 = yes, 0 = no, -1 = cancelled
+int promptShowPeers(bool show_step = true);
+
 // displays
 void showDownloadStatus(const std::string& name,
                         double progress_percent,
@@ -31,7 +39,7 @@ void showDownloadStatus(const std::string& name,
                         double down_kBps,
                         double up_kBps);
 
-void showPeers(const std::vector<PeerInfo>& peers);
+void showPeers(const std::vector<PeerInfo>& peers, int total_peers = -1, bool table_enabled = true);
 
 // print final summary
 void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start);
