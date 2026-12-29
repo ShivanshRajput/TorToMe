@@ -44,8 +44,11 @@ bool confirmInsufficientSpace(const std::string& torrent_name,
 // displays
 void showDownloadStatus(const DownloadStats& stats);
 
-void showPeers(const std::vector<PeerInfo>& peers, int total_peers = -1, bool table_enabled = true);
-void showEventLog(const std::deque<std::string>& events);
+void showPeers(const std::vector<PeerInfo>& peers,
+               int total_peers = -1,
+               bool table_enabled = true,
+               int max_rows = 20);
+void showEventLog(const std::deque<std::string>& events, int max_items = 4);
 
 // print final summary
 void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start);

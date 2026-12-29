@@ -289,7 +289,7 @@ void showDownloadStatus(const DownloadStats& stats) {
     renderProgressBar(stats);
 }
 
-void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_enabled) {
+void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_enabled, int max_rows) {
     if (!table_enabled) {
         std::cout << "\033[2K\n\033[2KPeers: " << (total_peers >= 0 ? total_peers : 0)
                   << " (peer table hidden)\n";
@@ -299,14 +299,17 @@ void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_e
         std::cout << "\033[2K\n\033[2KActive Peers: waiting for peers...\n";
         return;
     }
-    renderPeerTable(peers);
+    renderPeerTable(peers, max_rows);
 }
 
-void showEventLog(const std::deque<std::string>& events) {
-    if (events.empty()) return;
+void showEventLog(const std::deque<std::string>& events, int max_items) {
+    if (events.empty() || max_items <= 0) return;
     std::cout << "\033[2K\n\033[2K" << DIM << "Recent events:" << RESET << "\n";
-    for (const auto& ev : events) {
-        std::cout << "\033[2K" << DIM << "  • " << ev << RESET << "\n";
+    std::size_t start = (events.size() > static_cast<std::size_t>(max_items))
+                            ? (events.size() - static_cast<std::size_t>(max_items))
+                            : 0;
+    for (std::size_t i = start; i < events.size(); ++i) {
+        std::cout << "\033[2K" << DIM << "  • " << events[i] << RESET << "\n";
     }
 }
 

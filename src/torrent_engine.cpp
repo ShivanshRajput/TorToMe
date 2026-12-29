@@ -30,6 +30,11 @@
 #include <type_traits>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
+
 namespace lt = libtorrent;
 namespace fs = std::filesystem;
 
@@ -37,6 +42,16 @@ static volatile std::sig_atomic_t g_sigint = 0;
 static void sigint_handler(int) { g_sigint = 1; }
 
 namespace {
+
+int get_terminal_rows() {
+#if !defined(_WIN32)
+    winsize ws{};
+    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 5) {
+        return static_cast<int>(ws.ws_row);
+    }
+#endif
+    return 24;
+}
 
 std::string info_hash_to_hex(const lt::info_hash_t& ih) {
     lt::sha1_hash h = ih.get_best();
@@ -198,11 +213,12 @@ struct TorrentEngine::Impl {
     }
 
     void print_live_controls() const {
+        // Fits on one 80-col line with no trailing newline so row 1 never scrolls off
         std::cout << "\033[2K\n\033[2K\033[2m"
                   << "[p] " << (user_paused ? "Resume" : "Pause")
-                  << "  [v] Peers  [s] Sort: " << peer_sort_label()
-                  << "  [+/-] Limit  [0] Unlimited  [q] Quit  (Ctrl+C exits)"
-                  << "\033[0m\n";
+                  << "  [v] Peers  [s] Sort:" << peer_sort_label()
+                  << "  [+/-] Lim  [0] Max  [q]/Ctrl+C Quit"
+                  << "\033[0m";
     }
 
     void set_resume_identity(const lt::info_hash_t& ih) {
@@ -617,6 +633,16 @@ void TorrentEngine::loop() {
             smp.total_bytes = static_cast<long long>(s.total_wanted);
             smp.peers = s.num_peers;
 
+            // Budget terminal height so header + progress bar NEVER scroll off the top
+            int term_rows = get_terminal_rows();
+            int max_events = (term_rows < 24) ? 2 : 4;
+            int event_lines = impl_->event_log.empty()
+                                  ? 0
+                                  : (2 + std::min(static_cast<int>(impl_->event_log.size()), max_events));
+            // Banner(1) + Progress block(9) + Events + Controls(2) + Peer header/blank/more(5)
+            int fixed_rows = 1 + 9 + event_lines + 2 + 5;
+            int max_peer_rows = std::clamp(term_rows - fixed_rows, 0, 20);
+
             if (impl_->opts.verbose) {
                 std::vector<lt::peer_info> peers;
                 impl_->th.get_peer_info(peers);
@@ -658,13 +684,13 @@ void TorrentEngine::loop() {
                     });
                 }
 
-                ui::showPeers(out, s.num_peers, true);
+                ui::showPeers(out, s.num_peers, true, max_peer_rows);
             } else {
                 std::vector<ui::PeerInfo> empty;
-                ui::showPeers(empty, s.num_peers, false);
+                ui::showPeers(empty, s.num_peers, false, 0);
             }
 
-            ui::showEventLog(impl_->event_log);
+            ui::showEventLog(impl_->event_log, max_events);
 
             if (s.is_finished) {
                 impl_->completed = true;

@@ -16,7 +16,7 @@ struct PeerInfo {
     bool interested = false;
 };
 
-void renderPeerTable(const std::vector<PeerInfo> &peers);
+void renderPeerTable(const std::vector<PeerInfo> &peers, int max_rows = 20);
 
 } // namespace ui
 
