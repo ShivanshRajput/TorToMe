@@ -1,57 +1,29 @@
-# TorToMe — Terminal Torrent Client
+# tor_to_me — Terminal BitTorrent Client
 
-![Build Status](https://img.shields.io/badge/build-manual%20steps-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![License](https://img.shields.io/badge/license-MIT-green) ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
 
-> A lightweight, terminal-first BitTorrent client built with C++ and libtorrent-rasterbar. Fast, minimal, and designed to be readable and hackable.
-
----
-
-## Quick summary
-
-TorToMe is a CLI torrent utility that:
-
-* Accepts magnet links to download torrents
-* Shows a compact, real-time progress bar in the terminal
-* Displays a formatted peer table (IPv4/IPv6 aware)
-* Supports upload/download speed limits and download path configuration
-
-This repository contains the source code and a simple CMake-based build setup.
-
----
-
-## Table of contents
-
-1. [Features](#features)
-2. [Prerequisites](#prerequisites)
-3. [Clone / Fork](#clone--fork)
-4. [Build instructions (CMake)](#build-instructions-cmake)
-5. [Run / Usage examples](#run--usage-examples)
-6. [Troubleshooting](#troubleshooting)
-7. [Packaging & distribution suggestions](#packaging--distribution-suggestions)
-8. [Contributing](#contributing)
-9. [License](#license)
+> A lightweight, interactive terminal BitTorrent client built with C++17 and `libtorrent-rasterbar`.
 
 ---
 
 ## Features
 
-* Magnet link support (`--url`)
-* Download folder setup with free-space check
-* Upload (`--ulimit`) and download (`--dlimit`) rate limiting (kB/s)
-* Clean, in-place terminal UI: progress bar + peer table
-* `--verbose` / `-v` / `--peers` toggle for peer table display
-* Minimal dependencies (C++17, Boost.ProgramOptions, libtorrent-rasterbar)
+- **Interactive terminal wizard** — run `tor_to_me` with no flags to paste a magnet link or drag-and-drop a `.torrent` file, pick your download folder (auto-detects your OS `Downloads` folder), and toggle the live peer list.
+- **First-run defaults (saved)** — saves your default download folder and download/upload speed limits (in **Mbps**, `0` = unlimited) in your OS config folder. Re-run anytime with `tor_to_me --setup`.
+- **Magnet links & `.torrent` files** — supports both via the interactive prompt or `--url`.
+- **Selective multi-file picker** — interactive checkbox TUI for multi-file torrents (`↑`/`↓` or `j`/`k`, `Space`, `a`, `n`, `Enter`, `q`).
+- **Resume & auto-cleanup** — saves fast-resume state outside your `Downloads` folder across restarts (`q` / `Ctrl+C`), and automatically removes `.fastresume` / `.parts` temp files once a download completes.
+- **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Paused`, `Seeding`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
+- **Post-metadata disk-space check** — verifies remaining selected bytes against free disk space and pauses with a warning if space is low.
+- **Live terminal controls** — `p` pause/resume, `v` toggle peers, `s` sort peers, `+`/`-` adjust download limit (±2 Mbps), `0` unlimited, `q` or `Ctrl+C` safe exit.
+- **Desktop notifications** — notifies on completion via `notify-send` (Linux) or `osascript` (macOS).
+- **Speed tuning** — parallel downloading via libtorrent with DHT, LSD, UPnP, NAT-PMP, scaled `aio_threads`, and raised connection/request queue limits.
 
 ---
 
 ## Prerequisites
 
-Make sure your system has the build tools and libraries installed. Below are commands for common Linux distros.
-
-> **Note:** The project uses CMake. The examples assume you will build from the project root.
-
 ### Debian / Ubuntu
-
 ```bash
 sudo apt update
 sudo apt install -y build-essential cmake pkg-config \
@@ -59,99 +31,92 @@ sudo apt install -y build-essential cmake pkg-config \
 ```
 
 ### Fedora
-
 ```bash
 sudo dnf install -y gcc-c++ cmake pkgconf boost-devel libtorrent-rasterbar-devel
 ```
 
 ### Arch Linux
-
 ```bash
 sudo pacman -Syu base-devel cmake boost libtorrent-rasterbar
 ```
 
-If you need a newer libtorrent or Boost, you may prefer building them from source or use your distribution's recommended backports.
+### macOS (Homebrew)
+```bash
+brew install cmake pkg-config boost libtorrent-rasterbar
+```
 
 ---
 
-## Clone / Fork
-
-To clone the project:
+## Build & Install
 
 ```bash
-git clone git@github.com:ShivanshRajput/TorToMe.git
-cd TorToMe
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
 ```
 
-To contribute, fork the repo on GitHub, clone your fork, create a feature branch, make changes, push and open a Pull Request.
+The compiled binary is `./build/tor_to_me`.
+
+To install system-wide:
+```bash
+sudo cmake --install build
+```
 
 ---
 
-## Build instructions (CMake)
+## Usage
 
-From the project root:
-
+### Interactive mode (recommended)
 ```bash
-mkdir -p build && cd build
-cmake ..
-make -j$(nproc)
+./build/tor_to_me
+```
+1. On your first run, a one-time setup saves your default download folder and speed limits (in **Mbps**, `0` = unlimited).
+2. Paste a `magnet:?...` link or drag-and-drop a `.torrent` file.
+3. Press Enter to use your default folder (or paste a custom path).
+4. Choose whether to show the live peer table (`Y` by default).
+5. For multi-file torrents, use the checkbox UI to pick which files to download.
+
+### Re-run first-time setup
+```bash
+./build/tor_to_me --setup
 ```
 
-After a successful build the executable will be at:
-
+### CLI flags (non-interactive / overrides)
 ```bash
-./torrent_cli
+./build/tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --ulimit 256
 ```
 
-### Common CMake options
+| Flag | Description |
+| :--- | :--- |
+| `-h`, `--help` | Show help |
+| `--setup` | Re-run first-time setup (folder & speed limits in Mbps) |
+| `-u`, `--url <SOURCE>` | Magnet link or path to a `.torrent` file |
+| `-p`, `--path <DIR>` | Download folder (defaults to saved folder / `Downloads`) |
+| `--dlimit <kB/s>` | Override download limit in kB/s (`0` = unlimited) |
+| `--ulimit <kB/s>` | Override upload limit in kB/s (`0` = unlimited) |
+| `-v`, `--verbose` | Show live peer list (default: on) |
+| `--no-peers` | Hide live peer list |
 
-If you want to customize the build (e.g., install prefix):
+### Live keyboard controls (during download)
 
-```bash
-cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr ..
-make -j
-sudo make install
-```
+| Key | Action |
+| :--- | :--- |
+| `p` | Pause / Resume |
+| `v` | Toggle live peer table |
+| `s` | Cycle peer sort (`Down↓`, `Progress%`, `Up↑`) |
+| `+` / `-` | Adjust download limit (`±2 Mbps`) |
+| `0` | Reset download limit to unlimited |
+| `q` or `Ctrl+C` | Save progress and exit safely (Linux & macOS) |
 
-> If you previously tried to force a fully static build (linking everything statically) and encountered errors about "attempted static link of dynamic object ... libboost\_program\_options.so", remove static flags and re-run `cmake ..`. Static linking is non-trivial because many distros ship only shared (.so) versions of Boost and other libs.
+### Config & resume locations
 
----
-
-## Run / Usage examples
-
-Basic usage (quote magnet links to avoid shell splitting on `&`):
-
-```bash
-./torrent_cli --url "magnet:?xt=urn:btih:..." --path ./downloads --dlimit 1024 --ulimit 256
-```
-
-Options summary:
-
-* `--url`, `-u` `<MAGNET>`        : magnet link (required)
-* `--path`, `-p` `<DIR>`          : download path (defaults to `./downloads`)
-* `--dlimit` `<kB/s>`            : download limit in kB/s (0 = unlimited)
-* `--ulimit` `<kB/s>`            : upload limit in kB/s (0 = unlimited)
-* `--verbose`, `-v`, `--peers`   : show peer table and extra info
-* `--help`, `-h`                 : show help
-
-Example (show peers):
-
-```bash
-./torrent_cli --url "magnet:?xt=urn:btih:..." --peers --path ~/Downloads
-```
-
-**Notes:**
-
-* The UI updates in-place (no flood of lines). If you see repeated lines, make sure you're running the compiled binary and not a previous version.
-* If your peers table is empty, the torrent may not have peers at that moment.
-
----
-
+| OS | Config file | Temp resume state |
+| :--- | :--- | :--- |
+| Linux | `~/.config/tor_to_me/config.conf` | `~/.local/state/tor_to_me/resume/` |
+| macOS | `~/Library/Application Support/tor_to_me/config.conf` | `~/Library/Caches/tor_to_me/resume/` |
+| Windows | `%APPDATA%\tor_to_me\config.conf` | `%LOCALAPPDATA%\tor_to_me\resume\` |
 
 ---
 
 ## License
 
-This project is provided under the **MIT license**. See `LICENSE` for details.
-
----
+MIT License — see [LICENCE.md](LICENCE.md).
