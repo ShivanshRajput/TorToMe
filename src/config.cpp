@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -131,6 +134,41 @@ std::string detect_downloads_dir() {
         return (cwd / "downloads").string();
     }
     return "./downloads";
+}
+
+std::string get_resume_dir() {
+#if defined(_WIN32)
+    if (const char* local = std::getenv("LOCALAPPDATA"); local && *local != '\0') {
+        return (fs::path(local) / "tor_to_me" / "resume").string();
+    }
+    std::string home = get_home_dir();
+    if (!home.empty()) return (fs::path(home) / "tor_to_me" / "resume").string();
+    return "./tor_to_me_resume";
+#elif defined(__APPLE__)
+    std::string home = get_home_dir();
+    if (!home.empty()) return (fs::path(home) / "Library" / "Caches" / "tor_to_me" / "resume").string();
+    return "./tor_to_me_resume";
+#else
+    if (const char* xdg = std::getenv("XDG_STATE_HOME"); xdg && *xdg != '\0') {
+        return (fs::path(xdg) / "tor_to_me" / "resume").string();
+    }
+    std::string home = get_home_dir();
+    if (!home.empty()) return (fs::path(home) / ".local" / "state" / "tor_to_me" / "resume").string();
+    return "./tor_to_me_resume";
+#endif
+}
+
+std::string format_mbps_limit(double mbps) {
+    if (!std::isfinite(mbps) || mbps <= 0.0) return "unlimited";
+    std::ostringstream oss;
+    double rounded = std::round(mbps * 100.0) / 100.0;
+    if (std::abs(rounded - std::round(rounded)) < 0.005) {
+        oss << static_cast<long long>(std::round(rounded)) << " Mbps";
+    } else {
+        oss << std::fixed << std::setprecision(2) << rounded << " Mbps";
+    }
+    oss << " (~" << std::fixed << std::setprecision(2) << (mbps / 8.0) << " MB/s)";
+    return oss.str();
 }
 
 long long get_free_space_bytes(const std::string& path) {

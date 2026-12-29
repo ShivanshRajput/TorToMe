@@ -31,11 +31,6 @@ std::string promptDownloadPath(const std::string& default_path,
                                bool show_step = true);
 // Returns 1 = yes, 0 = no, -1 = cancelled
 int promptShowPeers(bool show_step = true, bool default_yes = true);
-// First-run setup prompts (returns false if cancelled)
-bool promptFirstRunSetup(std::string& default_path,
-                         double& default_dlimit_mbps,
-                         double& default_ulimit_mbps,
-                         const std::string& config_file_path);
 // Warn when torrent exceeds free disk space (returns true to continue anyway)
 bool confirmInsufficientSpace(const std::string& torrent_name,
                               long long required_bytes,

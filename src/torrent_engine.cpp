@@ -1,5 +1,4 @@
 #include "torrent_engine.h"
-#include "app_config.h"
 #include "config.h"
 #include "notify.h"
 #include "terminal_input.h"
@@ -361,16 +360,45 @@ struct TorrentEngine::Impl {
             params.ti = ti;
         }
 
-        // Load saved fast-resume state if available for this info-hash
+        // Load saved fast-resume state only if downloaded data still exists in the target folder
         if (!resume_file_path.empty()) {
             std::vector<char> resume_buf;
             if (read_file_bytes(resume_file_path, resume_buf)) {
                 lt::error_code rec;
                 lt::add_torrent_params resumed = lt::read_resume_data(resume_buf, rec);
                 if (!rec) {
-                    params = std::move(resumed);
-                    resumed_from_state = true;
-                    log_event("Resuming download from saved state.");
+                    bool data_present = false;
+                    std::error_code fec;
+                    auto check_ti = resumed.ti ? resumed.ti : params.ti;
+
+                    // Require same save folder and at least one existing file on disk
+                    bool same_folder = resumed.save_path.empty() ||
+                                       (fs::weakly_canonical(resumed.save_path, fec) ==
+                                        fs::weakly_canonical(opts.save_path, fec));
+                    if (same_folder && check_ti) {
+                        const lt::file_storage& files = check_ti->files();
+                        for (int i = 0; i < check_ti->num_files(); ++i) {
+                            fs::path fp = fs::path(opts.save_path) / files.file_path(lt::file_index_t{i});
+                            if (fs::exists(fp, fec)) {
+                                data_present = true;
+                                break;
+                            }
+                        }
+                        if (!data_present && !check_ti->name().empty()) {
+                            data_present = fs::exists(fs::path(opts.save_path) / check_ti->name(), fec);
+                        }
+                    }
+
+                    if (data_present) {
+                        params = std::move(resumed);
+                        resumed_from_state = true;
+                        log_event("Resuming download from saved state.");
+                    } else {
+                        // User deleted the partial files or switched save folder: start completely fresh
+                        fs::remove(resume_file_path, fec);
+                        resumed_from_state = false;
+                        log_event("Previous files not found — starting fresh.");
+                    }
                 } else {
                     log_event("Ignoring unreadable resume file.");
                 }
@@ -559,10 +587,16 @@ void TorrentEngine::loop() {
             ui::DownloadStats stats;
             stats.name = name;
             stats.state = state_to_label(s, impl_->user_paused);
-            stats.progress_percent = (s.total_wanted > 0)
-                                         ? (100.0 * static_cast<double>(s.total_wanted_done) /
-                                            static_cast<double>(s.total_wanted))
-                                         : 0.0;
+            if (s.state == lt::torrent_status::checking_files ||
+                s.state == lt::torrent_status::checking_resume_data) {
+                stats.progress_percent = std::clamp(static_cast<double>(s.progress) * 100.0, 0.0, 100.0);
+            } else if (s.total_wanted > 0) {
+                stats.progress_percent = std::clamp(
+                    100.0 * static_cast<double>(s.total_wanted_done) / static_cast<double>(s.total_wanted),
+                    0.0, 100.0);
+            } else {
+                stats.progress_percent = 0.0;
+            }
             stats.done_bytes = static_cast<long long>(s.total_wanted_done);
             stats.total_bytes = static_cast<long long>(s.total_wanted);
             stats.down_kBps = static_cast<double>(s.download_rate) / 1024.0;

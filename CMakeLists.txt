@@ -21,7 +21,6 @@ find_package(Threads REQUIRED)
 add_executable(tor_to_me
     src/main.cpp
     src/config.cpp
-    src/app_config.cpp
     src/notify.cpp
     src/terminal_input.cpp
     src/torrent_engine.cpp
