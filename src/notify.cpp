@@ -1,6 +1,7 @@
 #include "notify.h"
 
 #if !defined(_WIN32)
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -37,8 +38,14 @@ bool spawn_detached_or_wait(const char* prog, std::vector<std::string>& args) {
     }
     argv.push_back(nullptr);
 
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+
     pid_t pid = 0;
-    int rc = posix_spawnp(&pid, prog, nullptr, nullptr, argv.data(), environ);
+    int rc = posix_spawnp(&pid, prog, &actions, nullptr, argv.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
     if (rc != 0) {
         return false;
     }

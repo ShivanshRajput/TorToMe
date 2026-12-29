@@ -1,4 +1,5 @@
 #include "torrent_engine.h"
+#include "app_config.h"
 #include "config.h"
 #include "notify.h"
 #include "ui.h"
@@ -6,26 +7,43 @@
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <libtorrent/peer_info.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/torrent_info.hpp>
 #include <libtorrent/torrent_status.hpp>
+#include <libtorrent/write_resume_data.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <thread>
 #include <type_traits>
 #include <vector>
 
 namespace lt = libtorrent;
+namespace fs = std::filesystem;
 
 static volatile std::sig_atomic_t g_sigint = 0;
 static void sigint_handler(int) { g_sigint = 1; }
 
 namespace {
+
+std::string info_hash_to_hex(const lt::info_hash_t& ih) {
+    lt::sha1_hash h = ih.get_best();
+    std::ostringstream oss;
+    oss << std::hex << std::setfill('0');
+    for (unsigned char byte : h) {
+        oss << std::setw(2) << static_cast<unsigned>(byte);
+    }
+    return oss.str();
+}
 
 std::string state_to_label(const lt::torrent_status& s, bool user_paused) {
     if (user_paused) {
@@ -51,6 +69,37 @@ std::string state_to_label(const lt::torrent_status& s, bool user_paused) {
     }
 }
 
+bool read_file_bytes(const fs::path& p, std::vector<char>& out) {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    auto size = in.tellg();
+    if (size <= 0) return false;
+    out.resize(static_cast<std::size_t>(size));
+    in.seekg(0, std::ios::beg);
+    return static_cast<bool>(in.read(out.data(), size));
+}
+
+bool write_file_atomic(const fs::path& p, const std::vector<char>& data) {
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    if (ec) return false;
+
+    fs::path tmp = p;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out.write(data.data(), static_cast<std::streamsize>(data.size()));
+        if (!out.good()) return false;
+    }
+    fs::rename(tmp, p, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 struct TorrentEngine::Impl {
@@ -60,9 +109,14 @@ struct TorrentEngine::Impl {
     std::atomic<bool> running{true};
     bool metadata_checked = false;
     bool finish_notified = false;
+    bool completed = false;
     bool download_timer_started = false;
     bool user_paused = false;
+    bool resume_saved_ack = false;
+    std::string torrent_hash_hex;
+    fs::path resume_file_path;
     std::chrono::steady_clock::time_point download_start_time{};
+    std::chrono::steady_clock::time_point last_resume_save{};
     double smoothed_down_bps = 0.0;
     std::deque<std::string> event_log;
 
@@ -91,6 +145,7 @@ struct TorrentEngine::Impl {
         sp.set_int(lt::settings_pack::upload_rate_limit, opts.ulimit_bps > 0 ? opts.ulimit_bps : 0);
 
         ses = std::make_unique<lt::session>(sp);
+        last_resume_save = std::chrono::steady_clock::now();
     }
 
     ~Impl() {
@@ -119,6 +174,59 @@ struct TorrentEngine::Impl {
         th.resume();
     }
 
+    void set_resume_identity(const lt::info_hash_t& ih) {
+        torrent_hash_hex = info_hash_to_hex(ih);
+        resume_file_path = fs::path(get_resume_dir()) / (torrent_hash_hex + ".fastresume");
+    }
+
+    void request_resume_save() {
+        if (!th.is_valid() || completed || resume_file_path.empty()) return;
+        if (!th.torrent_file()) return; // nothing useful to resume before metadata arrives
+        th.save_resume_data(lt::torrent_handle::save_info_dict);
+    }
+
+    void flush_resume_on_exit() {
+        if (!ses || !th.is_valid() || completed || resume_file_path.empty() || !th.torrent_file()) {
+            return;
+        }
+        resume_saved_ack = false;
+        th.save_resume_data(lt::torrent_handle::save_info_dict);
+
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!resume_saved_ack && std::chrono::steady_clock::now() < deadline) {
+            std::vector<lt::alert*> alerts;
+            ses->pop_alerts(&alerts);
+            if (!alerts.empty()) {
+                handle_alerts(alerts);
+            }
+            if (!resume_saved_ack) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }
+    }
+
+    void cleanup_temp_files() {
+        // Release handle first so libtorrent closes any .parts file cleanly
+        if (ses && th.is_valid()) {
+            ses->remove_torrent(th);
+            th = lt::torrent_handle{};
+        }
+
+        std::error_code ec;
+        if (!resume_file_path.empty()) {
+            fs::remove(resume_file_path, ec);
+            fs::path tmp = resume_file_path;
+            tmp += ".tmp";
+            fs::remove(tmp, ec);
+        }
+
+        // Clean up any leftover libtorrent .parts file for selective multi-file downloads
+        if (!torrent_hash_hex.empty()) {
+            fs::path parts = fs::path(opts.save_path) / ("." + torrent_hash_hex + ".parts");
+            fs::remove(parts, ec);
+        }
+    }
+
     bool verify_disk_space_once() {
         if (metadata_checked || !th.is_valid()) return true;
         auto ti = th.torrent_file();
@@ -133,11 +241,12 @@ struct TorrentEngine::Impl {
         lt::torrent_status s = th.status();
         long long required = s.total_wanted > 0 ? static_cast<long long>(s.total_wanted)
                                                 : static_cast<long long>(ti->total_size());
+        long long remaining = std::max(0LL, required - static_cast<long long>(s.total_wanted_done));
         long long free_bytes = get_free_space_bytes(opts.save_path);
-        if (free_bytes >= 0 && required > 0 && free_bytes < required) {
+        if (free_bytes >= 0 && remaining > 0 && free_bytes < remaining) {
             pause_torrent();
             log_event("Low disk space! Download paused pending confirmation.");
-            bool proceed = ui::confirmInsufficientSpace(ti->name(), required, free_bytes, opts.save_path);
+            bool proceed = ui::confirmInsufficientSpace(ti->name(), remaining, free_bytes, opts.save_path);
             if (!proceed) {
                 log_event("Cancelled due to insufficient disk space.");
                 running = false;
@@ -159,13 +268,30 @@ struct TorrentEngine::Impl {
                 std::cerr << "Failed to parse magnet: " << ec.message() << '\n';
                 return false;
             }
+            set_resume_identity(params.info_hashes);
         } else {
             auto ti = std::make_shared<lt::torrent_info>(opts.source, ec);
             if (ec) {
                 std::cerr << "Failed to load .torrent file '" << opts.source << "': " << ec.message() << '\n';
                 return false;
             }
+            set_resume_identity(ti->info_hashes());
             params.ti = ti;
+        }
+
+        // Load saved fast-resume state if available for this info-hash
+        if (!resume_file_path.empty()) {
+            std::vector<char> resume_buf;
+            if (read_file_bytes(resume_file_path, resume_buf)) {
+                lt::error_code rec;
+                lt::add_torrent_params resumed = lt::read_resume_data(resume_buf, rec);
+                if (!rec) {
+                    params = std::move(resumed);
+                    log_event("Resuming download from saved state.");
+                } else {
+                    log_event("Ignoring unreadable resume file.");
+                }
+            }
         }
 
         params.save_path = opts.save_path;
@@ -188,9 +314,21 @@ struct TorrentEngine::Impl {
                 auto ti = mr->handle.torrent_file();
                 log_event("Metadata received: " + (ti ? ti->name() : std::string("(unknown)")));
                 verify_disk_space_once();
+                request_resume_save();
+            } else if (auto* sr = lt::alert_cast<lt::save_resume_data_alert>(a)) {
+                if (!completed && !resume_file_path.empty()) {
+                    auto buf = lt::write_resume_data_buf(sr->params);
+                    if (write_file_atomic(resume_file_path, buf)) {
+                        last_resume_save = std::chrono::steady_clock::now();
+                    }
+                }
+                resume_saved_ack = true;
+            } else if (lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
+                resume_saved_ack = true;
             } else if (auto* tr = lt::alert_cast<lt::tracker_error_alert>(a)) {
                 log_event("Tracker warning: " + tr->error.message());
             } else if (auto* fin = lt::alert_cast<lt::torrent_finished_alert>(a)) {
+                completed = true;
                 log_event("Finished: " + fin->handle.status().name);
                 running = false;
             } else if (auto* err = lt::alert_cast<lt::torrent_error_alert>(a)) {
@@ -234,6 +372,13 @@ void TorrentEngine::loop() {
         // Also catch metadata availability even if alert arrived early
         if (impl_->th.is_valid() && impl_->th.torrent_file() && !impl_->metadata_checked) {
             if (!impl_->verify_disk_space_once()) break;
+        }
+
+        // Periodic checkpoint every 30s so abrupt shutdowns lose minimal progress
+        if (!impl_->completed && impl_->th.is_valid() && impl_->th.torrent_file() &&
+            std::chrono::steady_clock::now() - impl_->last_resume_save >= 30s) {
+            impl_->request_resume_save();
+            impl_->last_resume_save = std::chrono::steady_clock::now();
         }
 
         ui::clear();
@@ -323,6 +468,7 @@ void TorrentEngine::loop() {
             ui::showEventLog(impl_->event_log);
 
             if (s.is_finished) {
+                impl_->completed = true;
                 auto start_ref = impl_->download_timer_started ? impl_->download_start_time : fallback_start_time;
                 std::cout << "\nAll files completed.\n";
                 ui::printSummary(name, smp, start_ref);
@@ -354,6 +500,7 @@ void TorrentEngine::loop() {
     if (!g_sigint && impl_->th.is_valid()) {
         lt::torrent_status s = impl_->th.status();
         if (s.is_finished && !impl_->finish_notified) {
+            impl_->completed = true;
             std::string name = s.name.empty() && impl_->th.torrent_file()
                                    ? impl_->th.torrent_file()->name()
                                    : s.name;
@@ -372,9 +519,15 @@ void TorrentEngine::loop() {
     }
 
     ui::shutdown();
-    if (g_sigint) {
-        std::cout << "\nStopped safely. Partial files are saved in: " << impl_->opts.save_path << "\n";
+    if (impl_->completed) {
+        impl_->cleanup_temp_files();
+        std::cout << "\nCleaned up temporary resume files.\n";
+    } else if (g_sigint) {
+        impl_->flush_resume_on_exit();
+        std::cout << "\nStopped safely. Progress saved — re-run the same torrent to resume.\n"
+                  << "Partial files: " << impl_->opts.save_path << "\n";
     } else {
+        impl_->flush_resume_on_exit();
         std::cout << "\nExiting...\n";
     }
 }
