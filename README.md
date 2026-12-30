@@ -49,6 +49,10 @@ The libraries stay installed, because other apps may use them.
 
 Prefer Docker or building it yourself? See [Other ways to install](#other-ways-to-install).
 
+### Windows
+
+A Windows installer is being tested and will appear on the [Releases](https://github.com/ShivanshRajput/TorToMe/releases) page. Until then, you can use the app through [WSL](https://learn.microsoft.com/windows/wsl/install) (Linux inside Windows): run `wsl --install` in PowerShell as administrator, restart, open **Ubuntu** from the Start menu, and follow the Linux steps above.
+
 ---
 
 ## Features

@@ -27,6 +27,7 @@ add_executable(tor_to_me
     src/config.cpp
     src/notify.cpp
     src/terminal_input.cpp
+    src/terminal_size.cpp
     src/torrent_engine.cpp
     src/ui.cpp
     ui/display.cpp
@@ -61,6 +62,13 @@ endif()
 
 if(WIN32)
     target_compile_definitions(tor_to_me PRIVATE _WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
+if(MSVC)
+    target_compile_options(tor_to_me PRIVATE /utf-8)
+    target_sources(tor_to_me PRIVATE packaging/windows/tor_to_me.manifest)
+    # Ship the Visual C++ runtime next to the app, as many PCs do not have it
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
+    include(InstallRequiredSystemLibraries)
 endif()
 
 install(TARGETS tor_to_me RUNTIME DESTINATION bin)

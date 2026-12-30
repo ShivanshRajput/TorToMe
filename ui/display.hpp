@@ -27,6 +27,9 @@ void beginFrame();
 void endFrame();
 void clear();
 void shutdown();
+// Windows only: if the app was opened by double-click, wait for Enter so the
+// window does not close before the result can be read. Does nothing elsewhere.
+void waitBeforeWindowCloses();
 
 // interactive boxed prompts
 // First-run legal notice; returns true only if the user types "yes"

@@ -2,6 +2,7 @@
 #include "config.h"
 #include "notify.h"
 #include "terminal_input.h"
+#include "terminal_size.h"
 #include "ui.h"
 #include "../ui/file_selector.hpp"
 
@@ -33,11 +34,6 @@
 #include <thread>
 #include <type_traits>
 #include <vector>
-
-#if !defined(_WIN32)
-#include <sys/ioctl.h>
-#include <unistd.h>
-#endif
 
 namespace lt = libtorrent;
 namespace fs = std::filesystem;
@@ -76,16 +72,6 @@ void install_signal_handlers() {
     sigaction(SIGINT, &sa, nullptr);
     sigaction(SIGTERM, &sa, nullptr);
 #endif
-}
-
-int get_terminal_rows() {
-#if !defined(_WIN32)
-    winsize ws{};
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 5) {
-        return static_cast<int>(ws.ws_row);
-    }
-#endif
-    return 24;
 }
 
 std::string info_hash_to_hex(const lt::info_hash_t& ih) {
@@ -673,7 +659,7 @@ void TorrentEngine::loop() {
             smp.peers = s.num_peers;
 
             // Budget terminal height so header + progress bar NEVER scroll off the top
-            int term_rows = get_terminal_rows();
+            int term_rows = get_terminal_size().rows;
             int max_events = (term_rows < 24) ? 2 : 4;
             int event_lines = impl_->event_log.empty()
                                   ? 0

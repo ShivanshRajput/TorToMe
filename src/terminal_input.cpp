@@ -5,6 +5,7 @@
 #include <io.h>
 #include <stdio.h>
 #include <windows.h>
+#include <csignal>
 #else
 #include <poll.h>
 #include <termios.h>
@@ -85,6 +86,10 @@ KeyEvent TerminalInput::poll_key(int timeout_ms) {
     }
 
     int ch = _getch();
+    if (ch == 3) { // Ctrl+C can arrive as a plain character on Windows
+        std::raise(SIGINT);
+        return {};
+    }
     if (ch == 0 || ch == 224) {
         if (_kbhit()) {
             int code = _getch();

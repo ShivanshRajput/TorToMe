@@ -173,6 +173,18 @@ void shutdown() {
     leaveAltScreen();
 }
 
+void waitBeforeWindowCloses() {
+#if defined(_WIN32)
+    // When we are the only process on this console, it closes as soon as we exit
+    DWORD pids[2];
+    if (GetConsoleProcessList(pids, 2) != 1 || _isatty(_fileno(stdin)) == 0) return;
+    std::cout << "\nPress Enter to close this window." << std::flush;
+    std::cin.clear();
+    std::string line;
+    std::getline(std::cin, line);
+#endif
+}
+
 bool promptLegalNotice() {
     std::cout << "\n";
     drawBox("Before you start", {

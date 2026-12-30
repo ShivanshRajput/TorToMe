@@ -1,29 +1,11 @@
 #include "peer_table.hpp"
+#include "../src/terminal_size.h"
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 
-#if !defined(_WIN32)
-#include <sys/ioctl.h>
-#include <unistd.h>
-#endif
-
 namespace ui {
-
-namespace {
-
-int peerTerminalCols() {
-#if !defined(_WIN32)
-    winsize ws{};
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20) {
-        return static_cast<int>(ws.ws_col);
-    }
-#endif
-    return 80;
-}
-
-} // namespace
 
 void renderPeerTable(const std::vector<PeerInfo> &peers, int max_rows) {
     if (max_rows <= 0) {
@@ -31,7 +13,7 @@ void renderPeerTable(const std::vector<PeerInfo> &peers, int max_rows) {
         return;
     }
 
-    int cols = peerTerminalCols();
+    int cols = get_terminal_size().cols;
     // Fixed columns: Port(7) + Prog(7) + Down(9) + Up(9) + Choked(7) + Int(5) = 44
     bool compact = (cols < 104);
     int ip_w = compact ? std::clamp(cols - 45, 16, 40) : 42;

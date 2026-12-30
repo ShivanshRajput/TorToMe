@@ -8,7 +8,7 @@
 
 namespace po = boost::program_options;
 
-int main(int argc, char* argv[]) {
+static int run(int argc, char* argv[]) {
     po::options_description desc("tor_to_me options");
     desc.add_options()
         ("help,h", "Show help")
@@ -124,4 +124,10 @@ int main(int argc, char* argv[]) {
     if (!engine.start()) return 1;
     engine.loop();
     return 0;
+}
+
+int main(int argc, char* argv[]) {
+    int code = run(argc, argv);
+    ui::waitBeforeWindowCloses();
+    return code;
 }

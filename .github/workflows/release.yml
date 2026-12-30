@@ -8,6 +8,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push replaces an older run that is still going (releases always finish)
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
 permissions:
   contents: write
 
@@ -119,42 +124,107 @@ jobs:
   windows:
     name: Windows (x64 via vcpkg)
     runs-on: windows-latest
+    env:
+      TRIPLET: x64-windows-rel
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
 
+      # Compiling the libraries is slow, so keep them between runs
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: vcpkg-cache
+          key: vcpkg-${{ hashFiles('packaging/windows/triplets/*', '.github/workflows/release.yml') }}-${{ github.run_id }}
+          restore-keys: vcpkg-
+
       - name: Install dependencies via vcpkg
-        shell: pwsh
         run: |
-          vcpkg install boost-program-options:x64-windows libtorrent:x64-windows
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          # [core] leaves out WebTorrent, which the app does not need
+          vcpkg install boost-program-options "libtorrent[core]" `
+            --triplet $env:TRIPLET --host-triplet $env:TRIPLET `
+            --overlay-triplets "$PWD/packaging/windows/triplets"
+
+      - uses: actions/cache/save@v4
+        with:
+          path: vcpkg-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Configure & Build
-        shell: pwsh
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          cmake -S . -B build `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET="$env:TRIPLET" -DVCPKG_HOST_TRIPLET="$env:TRIPLET" `
+            -DVCPKG_OVERLAY_TRIPLETS="$PWD/packaging/windows/triplets"
+          if ($LASTEXITCODE) { exit 1 }
           cmake --build build --config Release
 
-      - name: Smoke test & package (.zip)
-        shell: pwsh
+      - name: Package (installer & .zip)
         run: |
-          ./build/Release/tor_to_me.exe --help
-          New-Item -ItemType Directory -Force -Path dist/tor_to_me-windows-x64 | Out-Null
-          Copy-Item build/Release/tor_to_me.exe dist/tor_to_me-windows-x64/
-          Copy-Item build/Release/*.dll dist/tor_to_me-windows-x64/ -ErrorAction SilentlyContinue
-          Copy-Item README.md, LICENCE.md, THIRD_PARTY_LICENSES.md dist/tor_to_me-windows-x64/
-          # The zip bundles third-party DLLs, so include the licence of every vcpkg package
-          $licenses = "dist/tor_to_me-windows-x64/licenses"
-          New-Item -ItemType Directory -Force -Path $licenses | Out-Null
-          $found = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share/*/copyright"
+          $app = "$PWD\dist\TorToMe"
+          New-Item -ItemType Directory -Force -Path "$app\licenses" | Out-Null
+          cmake --install build --config Release --prefix "$PWD\stage"
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item stage\bin\* $app
+          Copy-Item build\Release\*.dll $app
+          Copy-Item README.md, LICENCE.md, THIRD_PARTY_LICENSES.md $app
+          # The app ships third-party DLLs, so include the licence of every vcpkg package
+          $found = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT\installed\$env:TRIPLET\share\*\copyright"
           if (-not $found) { throw "No vcpkg licence files found" }
-          $found | ForEach-Object { Copy-Item $_.FullName "$licenses/$($_.Directory.Name).txt" }
-          Compress-Archive -Path dist/tor_to_me-windows-x64 -DestinationPath dist/tor_to_me-windows-x64.zip -Force
+          $found | ForEach-Object { Copy-Item $_.FullName "$app\licenses\$($_.Directory.Name).txt" }
+          foreach ($f in "tor_to_me.exe", "vcruntime140.dll", "msvcp140.dll") {
+            if (-not (Test-Path "$app\$f")) { throw "$f is missing from the package" }
+          }
+          Get-ChildItem $app | Format-Table Name, Length
+          Compress-Archive -Path $app -DestinationPath dist\TorToMe-windows-x64.zip -Force
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(tor_to_me VERSION ([\d.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" `
+            "/DSourceDir=$app" "/DOutputDir=$PWD\dist" packaging\windows\TorToMe.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Test the installer
+        run: |
+          function Run-Setup($exe) {
+            $p = Start-Process $exe -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -PassThru
+            if (-not $p.WaitForExit(120000)) { throw "$exe did not finish" }
+            if ($p.ExitCode) { throw "$exe failed with code $($p.ExitCode)" }
+          }
+          Run-Setup "$PWD\dist\TorToMe-Setup.exe"
+          $dir = "$env:LOCALAPPDATA\Programs\TorToMe"
+          $exe = "$dir\tor_to_me.exe"
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TorToMe.lnk")) { throw "No Start menu shortcut" }
+          # Only Windows' own folders on PATH, so missing DLLs are noticed
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $exe --help
+          if ($LASTEXITCODE) { throw "The app does not start" }
+          # Check a finished download end to end, in a folder with non-English letters
+          $t = "$env:RUNNER_TEMP\t"
+          $dl = "$t\d$([char]0xE9)j$([char]0xE0) $([char]0x0939)"
+          New-Item -ItemType Directory -Force -Path $dl | Out-Null
+          $data = [Text.Encoding]::ASCII.GetBytes("hello world`n" * 1000)
+          [IO.File]::WriteAllBytes("$dl\a.txt", $data)
+          $l1 = [Text.Encoding]::GetEncoding(28591)
+          $sha = $l1.GetString([Security.Cryptography.SHA1]::Create().ComputeHash($data))
+          $torrent = "d4:infod6:lengthi$($data.Length)e4:name5:a.txt12:piece lengthi16384e6:pieces20:${sha}7:privatei1eee"
+          [IO.File]::WriteAllBytes("$t\a.torrent", $l1.GetBytes($torrent))
+          $out = & $exe --accept-notice --no-peers --url "$t\a.torrent" --path $dl | Out-String
+          if ($out -notmatch "All files completed") { Write-Host $out; throw "Test download did not complete" }
+          Run-Setup "$dir\unins000.exe"
+          Start-Sleep 5
+          if (Test-Path $exe) { throw "Uninstall left the app behind" }
+          if (-not (Test-Path "$dl\a.txt")) { throw "Uninstall removed a download" }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64
-          path: dist/tor_to_me-windows-x64.zip
+          path: |
+            dist/TorToMe-Setup.exe
+            dist/TorToMe-windows-x64.zip
 
   install-script:
     name: install.sh (${{ matrix.name }})

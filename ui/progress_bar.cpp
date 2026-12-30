@@ -1,14 +1,10 @@
 #include "progress_bar.hpp"
+#include "../src/terminal_size.h"
 
 #include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
-
-#if !defined(_WIN32)
-#include <sys/ioctl.h>
-#include <unistd.h>
-#endif
 
 namespace ui {
 
@@ -21,16 +17,6 @@ const char* CYAN    = "\033[36m";
 const char* MAGENTA = "\033[35m";
 const char* BOLD    = "\033[1m";
 const char* DIM     = "\033[2m";
-
-int terminalColumns() {
-#if !defined(_WIN32)
-    winsize ws{};
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 20) {
-        return static_cast<int>(ws.ws_col);
-    }
-#endif
-    return 80;
-}
 
 std::string repeatStr(const std::string& ch, int count) {
     std::string out;
@@ -117,7 +103,7 @@ std::string sanitizeTitle(std::string s, std::size_t max_len) {
 } // namespace
 
 void renderProgressBar(const DownloadStats& stats) {
-    int cols = terminalColumns();
+    int cols = get_terminal_size().cols;
     double pct = std::clamp(stats.progress_percent, 0.0, 100.0);
 
     // Wide, uncluttered bar: scales up to 80 columns wide (reserves room for "[...]  100.0%")
