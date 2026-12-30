@@ -47,7 +47,8 @@ std::string truncatePath(const std::string& s, std::size_t max_len) {
 
 bool selectFilesInteractive(const std::string& torrent_name,
                             std::vector<FileEntry>& files,
-                            long long free_space_bytes) {
+                            long long free_space_bytes,
+                            const std::function<bool()>& interrupted) {
     if (files.empty()) return true;
 
     TerminalInput term;
@@ -119,12 +120,16 @@ bool selectFilesInteractive(const std::string& torrent_name,
             frame << "\033[2K" << RED << status_msg << RESET << "\n";
         }
         frame << "\033[2K\n\033[2K" << DIM
-              << "[↑/↓ or j/k] Move   [Space] Toggle   [a] All   [n] None   [Enter] Confirm   [q] Cancel"
+              << "[↑/↓ or j/k] Move   [Space] Toggle   [a] All   [n] None   [Enter] Confirm   [q]/Ctrl+C Cancel"
               << RESET << "\n\033[J";
 
         std::cout << frame.str() << std::flush;
 
         KeyEvent ev = term.poll_key(200);
+        if (interrupted && interrupted()) {
+            term.restore();
+            return false;
+        }
         if (ev.type == KeyType::None) continue;
         status_msg.clear();
 

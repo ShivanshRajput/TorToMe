@@ -8,6 +8,10 @@
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/download_priority.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/version.hpp>
+#if LIBTORRENT_VERSION_NUM >= 20100
+#include <libtorrent/load_torrent.hpp>
+#endif
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
@@ -42,6 +46,37 @@ static volatile std::sig_atomic_t g_sigint = 0;
 static void sigint_handler(int) { g_sigint = 1; }
 
 namespace {
+
+// libtorrent 2.1 renamed these; support both 2.0 and 2.1
+const lt::file_storage& file_layout(const lt::torrent_info& ti) {
+#if LIBTORRENT_VERSION_NUM >= 20100
+    return ti.layout();
+#else
+    return ti.files();
+#endif
+}
+
+lt::tcp::endpoint peer_endpoint(const lt::peer_info& p) {
+#if LIBTORRENT_VERSION_NUM >= 20100
+    return p.remote_endpoint();
+#else
+    return p.ip;
+#endif
+}
+
+void install_signal_handlers() {
+#if defined(_WIN32)
+    std::signal(SIGINT, sigint_handler);
+    std::signal(SIGTERM, sigint_handler);
+#else
+    // No SA_RESTART: Ctrl+C must also interrupt prompts that wait for a typed line
+    struct sigaction sa {};
+    sa.sa_handler = sigint_handler;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGINT, &sa, nullptr);
+    sigaction(SIGTERM, &sa, nullptr);
+#endif
+}
 
 int get_terminal_rows() {
 #if !defined(_WIN32)
@@ -288,7 +323,7 @@ struct TorrentEngine::Impl {
             bool was_active = (active_term && active_term->is_active());
             if (was_active) active_term->restore();
 
-            const lt::file_storage& fs_info = ti->files();
+            const lt::file_storage& fs_info = file_layout(*ti);
             std::vector<ui::FileEntry> entries;
             entries.reserve(static_cast<std::size_t>(ti->num_files()));
             for (int i = 0; i < ti->num_files(); ++i) {
@@ -301,7 +336,8 @@ struct TorrentEngine::Impl {
             }
 
             long long free_bytes = get_free_space_bytes(opts.save_path);
-            bool confirmed = ui::selectFilesInteractive(ti->name(), entries, free_bytes);
+            bool confirmed = ui::selectFilesInteractive(
+                ti->name(), entries, free_bytes, [] { return g_sigint != 0; });
             if (!confirmed) {
                 quit_requested = true;
                 running = false;
@@ -367,13 +403,16 @@ struct TorrentEngine::Impl {
             }
             set_resume_identity(params.info_hashes);
         } else {
-            auto ti = std::make_shared<lt::torrent_info>(opts.source, ec);
+#if LIBTORRENT_VERSION_NUM >= 20100
+            params = lt::load_torrent_file(opts.source, ec, lt::load_torrent_limits{});
+#else
+            params.ti = std::make_shared<lt::torrent_info>(opts.source, ec);
+#endif
             if (ec) {
                 std::cerr << "Failed to load .torrent file '" << opts.source << "': " << ec.message() << '\n';
                 return false;
             }
-            set_resume_identity(ti->info_hashes());
-            params.ti = ti;
+            set_resume_identity(params.ti->info_hashes());
         }
 
         // Load saved fast-resume state only if downloaded data still exists in the target folder
@@ -392,7 +431,7 @@ struct TorrentEngine::Impl {
                                        (fs::weakly_canonical(resumed.save_path, fec) ==
                                         fs::weakly_canonical(opts.save_path, fec));
                     if (same_folder && check_ti) {
-                        const lt::file_storage& files = check_ti->files();
+                        const lt::file_storage& files = file_layout(*check_ti);
                         for (int i = 0; i < check_ti->num_files(); ++i) {
                             fs::path fp = fs::path(opts.save_path) / files.file_path(lt::file_index_t{i});
                             if (fs::exists(fp, fec)) {
@@ -467,8 +506,7 @@ struct TorrentEngine::Impl {
 };
 
 TorrentEngine::TorrentEngine(const EngineOptions& opts) : impl_(std::make_unique<Impl>(opts)) {
-    std::signal(SIGINT, sigint_handler);
-    std::signal(SIGTERM, sigint_handler);
+    install_signal_handlers();
 }
 
 TorrentEngine::~TorrentEngine() {
@@ -479,6 +517,7 @@ bool TorrentEngine::start() {
     if (!impl_) return false;
     if (!impl_->add_source()) return false;
     if (impl_->th.torrent_file() && !impl_->verify_metadata_and_select_files()) {
+        std::cout << "\nCancelled.\n";
         return false;
     }
     return true;
@@ -650,8 +689,9 @@ void TorrentEngine::loop() {
                 out.reserve(peers.size());
                 for (auto const& p : peers) {
                     ui::PeerInfo pi;
-                    pi.ip = p.ip.address().to_string();
-                    pi.port = p.ip.port();
+                    const lt::tcp::endpoint endpoint = peer_endpoint(p);
+                    pi.ip = endpoint.address().to_string();
+                    pi.port = endpoint.port();
 
                     #if defined(PS_PROGRESS_PPM)
                     pi.progress = p.progress_ppm / 10000.0f;
@@ -665,8 +705,8 @@ void TorrentEngine::loop() {
 
                     pi.down_kBps = static_cast<int>(p.down_speed / 1024);
                     pi.up_kBps = static_cast<int>(p.up_speed / 1024);
-                    pi.choked = (p.flags & lt::peer_info::choked) != 0;
-                    pi.interested = (p.flags & lt::peer_info::interesting) != 0;
+                    pi.choked = static_cast<bool>(p.flags & lt::peer_info::choked);
+                    pi.interested = static_cast<bool>(p.flags & lt::peer_info::interesting);
                     out.push_back(pi);
                 }
 
