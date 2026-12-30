@@ -1,0 +1,175 @@
+name: Build & Release tor_to_me
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-deb:
+    name: Linux DEB (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            label: ubuntu24.04
+          - os: ubuntu-22.04
+            label: ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            libboost-program-options-dev libtorrent-rasterbar-dev
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Smoke test
+        run: ./build/tor_to_me --help
+
+      - name: Package (.deb & .tar.gz)
+        run: |
+          mkdir -p dist
+          cpack -G DEB --config build/CPackConfig.cmake -B dist
+          for f in dist/*.deb; do
+            mv "$f" "${f%.deb}-${{ matrix.label }}.deb"
+          done
+          if [ "${{ matrix.label }}" = "ubuntu24.04" ]; then
+            cpack -G TGZ --config build/CPackConfig.cmake -B dist
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.label }}
+          path: dist/*
+
+  linux-rpm:
+    name: Linux RPM (Fedora)
+    runs-on: ubuntu-24.04
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          dnf install -y gcc-c++ cmake pkgconf rpm-build \
+            boost-devel libtorrent-rasterbar-devel
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Smoke test
+        run: ./build/tor_to_me --help
+
+      - name: Package (.rpm)
+        run: |
+          mkdir -p dist
+          cpack -G RPM --config build/CPackConfig.cmake -B dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-fedora-rpm
+          path: dist/*.rpm
+
+  macos:
+    name: macOS (Homebrew)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: brew install cmake pkg-config boost libtorrent-rasterbar
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+
+      - name: Smoke test
+        run: ./build/tor_to_me --help
+
+      - name: Package (.tar.gz)
+        run: |
+          mkdir -p dist
+          cmake --install build --prefix dist/tor_to_me-macos
+          tar -C dist -czf dist/tor_to_me-macos-arm64.tar.gz tor_to_me-macos
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist/*.tar.gz
+
+  windows:
+    name: Windows (x64 via vcpkg)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies via vcpkg
+        shell: pwsh
+        run: |
+          vcpkg install boost-program-options:x64-windows libtorrent:x64-windows
+
+      - name: Configure & Build
+        shell: pwsh
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          cmake --build build --config Release
+
+      - name: Smoke test & package (.zip)
+        shell: pwsh
+        run: |
+          ./build/Release/tor_to_me.exe --help
+          New-Item -ItemType Directory -Force -Path dist/tor_to_me-windows-x64 | Out-Null
+          Copy-Item build/Release/tor_to_me.exe dist/tor_to_me-windows-x64/
+          Copy-Item build/Release/*.dll dist/tor_to_me-windows-x64/ -ErrorAction SilentlyContinue
+          Copy-Item README.md, LICENCE.md, THIRD_PARTY_LICENSES.md dist/tor_to_me-windows-x64/
+          # The zip bundles third-party DLLs, so include the licence of every vcpkg package
+          $licenses = "dist/tor_to_me-windows-x64/licenses"
+          New-Item -ItemType Directory -Force -Path $licenses | Out-Null
+          $found = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/share/*/copyright"
+          if (-not $found) { throw "No vcpkg licence files found" }
+          $found | ForEach-Object { Copy-Item $_.FullName "$licenses/$($_.Directory.Name).txt" }
+          Compress-Archive -Path dist/tor_to_me-windows-x64 -DestinationPath dist/tor_to_me-windows-x64.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/tor_to_me-windows-x64.zip
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-deb, linux-rpm, macos, windows]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

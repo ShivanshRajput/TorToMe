@@ -2,6 +2,7 @@
 #include <iostream>
 
 #include "config.h"
+#include "terminal_input.h"
 #include "torrent_engine.h"
 #include "ui.h"
 
@@ -16,7 +17,8 @@ int main(int argc, char* argv[]) {
         ("dlimit", po::value<int>()->default_value(0), "Download limit (kB/s, 0 = unlimited)")
         ("path,p", po::value<std::string>()->default_value(""), "Download path (defaults to Downloads folder)")
         ("verbose,v", "Show live peer list (default: on)")
-        ("no-peers", "Hide live peer list");
+        ("no-peers", "Hide live peer list")
+        ("accept-notice", "Accept the legal notice without prompting (for scripts)");
 
     po::variables_map vm;
     try {
@@ -44,6 +46,24 @@ int main(int argc, char* argv[]) {
 
     if (interactive) {
         ui::init();
+    }
+
+    // Nothing touches the network until the legal notice has been accepted
+    if (!is_notice_accepted()) {
+        if (vm.count("accept-notice") == 0) {
+            if (!TerminalInput::is_tty()) {
+                std::cerr << "The legal notice has not been accepted yet. Read \"Legal Notice & Disclaimer\" in the\n"
+                             "README, then run tor_to_me in a terminal or pass --accept-notice.\n";
+                return 1;
+            }
+            if (!ui::promptLegalNotice()) {
+                std::cout << "Notice not accepted. Nothing was downloaded.\n";
+                return 0;
+            }
+        }
+        if (!save_notice_accepted()) {
+            std::cerr << "Warning: could not remember your choice, so the notice will be shown again next time.\n";
+        }
     }
 
     if (source_arg.empty()) {

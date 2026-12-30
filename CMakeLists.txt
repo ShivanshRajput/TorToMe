@@ -11,12 +11,16 @@ endif()
 # Boost (program_options) — kept for v0.2
 find_package(Boost REQUIRED COMPONENTS program_options)
 
-# libtorrent-rasterbar via pkg-config
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(LIBTORRENT REQUIRED libtorrent-rasterbar)
-
 # Threads
 find_package(Threads REQUIRED)
+
+# libtorrent-rasterbar: prefer official CMake config (works on Linux, macOS, Windows/vcpkg),
+# fall back to pkg-config if unavailable.
+find_package(LibtorrentRasterbar CONFIG QUIET)
+if(NOT (LibtorrentRasterbar_FOUND AND TARGET LibtorrentRasterbar::torrent-rasterbar))
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(LIBTORRENT REQUIRED libtorrent-rasterbar)
+endif()
 
 add_executable(tor_to_me
     src/main.cpp
@@ -35,17 +39,62 @@ target_include_directories(tor_to_me
     PRIVATE
         ${CMAKE_SOURCE_DIR}/src
         ${CMAKE_SOURCE_DIR}/ui
-        ${LIBTORRENT_INCLUDE_DIRS}
-        ${Boost_INCLUDE_DIRS}
 )
 
-target_link_directories(tor_to_me PRIVATE ${LIBTORRENT_LIBRARY_DIRS})
+if(LibtorrentRasterbar_FOUND AND TARGET LibtorrentRasterbar::torrent-rasterbar)
+    target_link_libraries(tor_to_me
+        PRIVATE
+            Boost::program_options
+            LibtorrentRasterbar::torrent-rasterbar
+            Threads::Threads
+    )
+else()
+    target_include_directories(tor_to_me PRIVATE ${LIBTORRENT_INCLUDE_DIRS})
+    target_link_directories(tor_to_me PRIVATE ${LIBTORRENT_LIBRARY_DIRS})
+    target_link_libraries(tor_to_me
+        PRIVATE
+            Boost::program_options
+            ${LIBTORRENT_LIBRARIES}
+            Threads::Threads
+    )
+endif()
 
-target_link_libraries(tor_to_me
-    PRIVATE
-        Boost::program_options
-        ${LIBTORRENT_LIBRARIES}
-        Threads::Threads
-)
+if(WIN32)
+    target_compile_definitions(tor_to_me PRIVATE _WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
 
 install(TARGETS tor_to_me RUNTIME DESTINATION bin)
+install(FILES README.md LICENCE.md THIRD_PARTY_LICENSES.md DESTINATION share/doc/tor_to_me)
+
+# Packaging (CPack): DEB (Debian/Ubuntu), RPM (Fedora/RHEL), TGZ, ZIP
+set(CPACK_PACKAGE_NAME "tor_to_me")
+set(CPACK_PACKAGE_VENDOR "ShivanshRajput")
+set(CPACK_PACKAGE_CONTACT "ShivanshRajput <https://github.com/ShivanshRajput/TorToMe>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Lightweight interactive terminal BitTorrent client")
+set(CPACK_PACKAGE_DESCRIPTION "tor_to_me is a lightweight, interactive C++17 terminal BitTorrent client built with libtorrent-rasterbar featuring magnet & .torrent support, selective multi-file download UI, fast-resume, ETA/peer table, live keyboard controls, and desktop notifications.")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/ShivanshRajput/TorToMe")
+set(CPACK_PACKAGE_VERSION_MAJOR "${PROJECT_VERSION_MAJOR}")
+set(CPACK_PACKAGE_VERSION_MINOR "${PROJECT_VERSION_MINOR}")
+set(CPACK_PACKAGE_VERSION_PATCH "${PROJECT_VERSION_PATCH}")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENCE.md")
+
+if(UNIX AND NOT APPLE)
+    set(CPACK_GENERATOR "DEB;TGZ")
+    # Debian / Ubuntu
+    set(CPACK_DEBIAN_PACKAGE_SECTION "net")
+    set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
+    set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+    set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libnotify-bin")
+    # Fedora / RHEL (invoke with: cpack -G RPM)
+    set(CPACK_RPM_PACKAGE_LICENSE "MIT")
+    set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
+    set(CPACK_RPM_PACKAGE_AUTOREQ ON)
+    set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+elseif(WIN32)
+    set(CPACK_GENERATOR "ZIP")
+else()
+    set(CPACK_GENERATOR "TGZ")
+endif()
+
+include(CPack)

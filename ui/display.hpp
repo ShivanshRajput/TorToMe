@@ -29,6 +29,8 @@ void clear();
 void shutdown();
 
 // interactive boxed prompts
+// First-run legal notice; returns true only if the user types "yes"
+bool promptLegalNotice();
 std::string promptTorrentSource();
 std::string promptDownloadPath(const std::string& default_path,
                                long long free_space_bytes = -1,

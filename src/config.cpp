@@ -158,6 +158,34 @@ std::string get_resume_dir() {
 #endif
 }
 
+namespace {
+
+// Lives next to the resume folder. Bump the version if the notice text changes
+// in a way that users should accept again.
+fs::path notice_marker_path() {
+    return fs::path(get_resume_dir()).parent_path() / "legal_notice_accepted_v1";
+}
+
+} // namespace
+
+bool is_notice_accepted() {
+    std::error_code ec;
+    return fs::is_regular_file(notice_marker_path(), ec);
+}
+
+bool save_notice_accepted() {
+    const fs::path marker = notice_marker_path();
+    std::error_code ec;
+    if (!marker.parent_path().empty()) {
+        fs::create_directories(marker.parent_path(), ec);
+        if (ec) return false;
+    }
+    std::ofstream out(marker, std::ios::trunc);
+    out << "accepted\n";
+    out.close();
+    return !out.fail();
+}
+
 std::string format_mbps_limit(double mbps) {
     if (!std::isfinite(mbps) || mbps <= 0.0) return "unlimited";
     std::ostringstream oss;

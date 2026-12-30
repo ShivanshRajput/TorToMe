@@ -9,7 +9,11 @@
 #include <sstream>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <io.h>
+#include <stdio.h>
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -101,18 +105,36 @@ void drawBox(const std::string& title, const std::vector<std::string>& lines) {
 }
 
 bool g_in_alt_screen = false;
+bool g_win_vt_enabled = false;
+
+void ensureWindowsVirtualTerminal() {
+#if defined(_WIN32)
+    if (g_win_vt_enabled) return;
+    SetConsoleOutputCP(CP_UTF8);
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (hOut != INVALID_HANDLE_VALUE) {
+        DWORD mode = 0;
+        if (GetConsoleMode(hOut, &mode)) {
+            mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+            SetConsoleMode(hOut, mode);
+        }
+    }
+    g_win_vt_enabled = true;
+#endif
+}
 
 bool stdoutIsTty() {
-#if !defined(_WIN32)
-    return isatty(STDOUT_FILENO) != 0;
+#if defined(_WIN32)
+    return _isatty(_fileno(stdout)) != 0;
 #else
-    return false;
+    return isatty(STDOUT_FILENO) != 0;
 #endif
 }
 
 } // namespace
 
 void init() {
+    ensureWindowsVirtualTerminal();
     if (stdoutIsTty()) {
         std::cout << "\033[2J\033[1;1H";
     }
@@ -120,6 +142,7 @@ void init() {
 }
 
 void enterAltScreen() {
+    ensureWindowsVirtualTerminal();
     if (g_in_alt_screen || !stdoutIsTty()) return;
     // Switch to alternate screen buffer and hide cursor (zero scrollback clutter & flicker)
     std::cout << "\033[?1049h\033[?25l\033[2J\033[H" << std::flush;
@@ -148,6 +171,34 @@ void clear() {
 
 void shutdown() {
     leaveAltScreen();
+}
+
+bool promptLegalNotice() {
+    std::cout << "\n";
+    drawBox("Before you start", {
+        "tor_to_me is a general-purpose BitTorrent client.",
+        "",
+        "• Only download files you own or have permission to share.",
+        "• You also UPLOAD to other people while downloading.",
+        "• Your IP address is visible to them. This is not Tor or a VPN.",
+        "• You are responsible for how you use this software.",
+        "",
+        "Full notice: see \"Legal Notice & Disclaimer\" in the README."
+    });
+
+    while (true) {
+        std::cout << "Type 'yes' to accept, or 'q' to quit.\n"
+                  << BOLD << GREEN << "› " << RESET << std::flush;
+        std::string input;
+        if (!std::getline(std::cin, input)) return false;
+        input = trim(std::move(input));
+        std::transform(input.begin(), input.end(), input.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (input == "yes") return true;
+        if (input == "q" || input == "quit" || input == "exit" || input == "n" || input == "no") {
+            return false;
+        }
+    }
 }
 
 std::string promptTorrentSource() {

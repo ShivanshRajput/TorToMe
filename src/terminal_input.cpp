@@ -1,6 +1,11 @@
 #include "terminal_input.h"
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <conio.h>
+#include <io.h>
+#include <stdio.h>
+#include <windows.h>
+#else
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
@@ -11,10 +16,10 @@ static_assert(sizeof(termios) <= 128, "orig_state_ buffer too small for struct t
 #endif
 
 bool TerminalInput::is_tty() {
-#if !defined(_WIN32)
-    return isatty(STDIN_FILENO) != 0;
+#if defined(_WIN32)
+    return _isatty(_fileno(stdin)) != 0;
 #else
-    return false;
+    return isatty(STDIN_FILENO) != 0;
 #endif
 }
 
@@ -25,7 +30,12 @@ TerminalInput::~TerminalInput() {
 }
 
 bool TerminalInput::enable() {
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    if (active_) return true;
+    if (!is_tty()) return false;
+    active_ = true;
+    return true;
+#else
     if (active_) return true;
     if (!is_tty()) return false;
 
@@ -46,13 +56,13 @@ bool TerminalInput::enable() {
     }
     active_ = true;
     return true;
-#else
-    return false;
 #endif
 }
 
 void TerminalInput::restore() {
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    active_ = false;
+#else
     if (active_ && has_saved_) {
         termios orig{};
         std::memcpy(&orig, orig_state_, sizeof(orig));
@@ -64,7 +74,30 @@ void TerminalInput::restore() {
 }
 
 KeyEvent TerminalInput::poll_key(int timeout_ms) {
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    if (!active_) return {};
+    int waited = 0;
+    while (!_kbhit()) {
+        if (waited >= timeout_ms) return {};
+        int step = (timeout_ms - waited < 10) ? (timeout_ms - waited) : 10;
+        Sleep(static_cast<DWORD>(step));
+        waited += step;
+    }
+
+    int ch = _getch();
+    if (ch == 0 || ch == 224) {
+        if (_kbhit()) {
+            int code = _getch();
+            if (code == 72) return {KeyType::Up, 0};
+            if (code == 80) return {KeyType::Down, 0};
+        }
+        return {};
+    }
+    if (ch == '\r' || ch == '\n') return {KeyType::Enter, static_cast<char>(ch)};
+    if (ch == ' ') return {KeyType::Space, ' '};
+    if (ch == 27) return {KeyType::Escape, 27};
+    return {KeyType::Char, static_cast<char>(ch)};
+#else
     if (!active_) return {};
 
     pollfd pfd{};
@@ -106,8 +139,5 @@ KeyEvent TerminalInput::poll_key(int timeout_ms) {
     }
 
     return {KeyType::Char, c};
-#else
-    (void)timeout_ms;
-    return {};
 #endif
 }
