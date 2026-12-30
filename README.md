@@ -36,7 +36,7 @@ sudo apt install -y build-essential cmake pkg-config \
 
 ### Fedora
 ```bash
-sudo dnf install -y gcc-c++ cmake pkgconf boost-devel libtorrent-rasterbar-devel
+sudo dnf install -y gcc-c++ cmake pkgconf boost-devel rb_libtorrent-devel
 ```
 
 ### Arch Linux
@@ -64,6 +64,16 @@ To install system-wide:
 ```bash
 sudo cmake --install build
 ```
+
+### Docker
+
+```bash
+docker build -t tor_to_me .
+docker run --rm -it --user "$(id -u):$(id -g)" \
+  -v "$HOME/Downloads:/downloads" -v tor_to_me_data:/data tor_to_me
+```
+
+Keep the default folder (`/downloads`) when asked. It is your real `Downloads` folder; files saved anywhere else are deleted with the container.
 
 ---
 

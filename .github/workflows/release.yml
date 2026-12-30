@@ -66,7 +66,7 @@ jobs:
       - name: Install dependencies
         run: |
           dnf install -y gcc-c++ cmake pkgconf rpm-build \
-            boost-devel libtorrent-rasterbar-devel
+            boost-devel rb_libtorrent-devel
 
       - name: Configure & Build
         run: |
@@ -156,10 +156,32 @@ jobs:
           name: windows-x64
           path: dist/tor_to_me-windows-x64.zip
 
+  docker:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t tor_to_me .
+
+      - name: Downloads default to the mounted folder
+        run: |
+          mkdir -p "$RUNNER_TEMP/dl"
+          run() {
+            docker run --rm -i --user "$(id -u):$(id -g)" \
+              -v "$RUNNER_TEMP/dl:/downloads" -v tor_to_me_data:/data "$@"
+          }
+          printf '\n\n' | run tor_to_me --accept-notice --url missing.torrent > out.txt 2>&1 || true
+          cat out.txt
+          grep -q "Download path: /downloads" out.txt
+          run --entrypoint sh tor_to_me -c 'touch /downloads/ok && ls /data/.local/state/tor_to_me/legal_notice_accepted_v1'
+          test -f "$RUNNER_TEMP/dl/ok"
+
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-deb, linux-rpm, macos, windows]
+    needs: [linux-deb, linux-rpm, macos, windows, docker]
     runs-on: ubuntu-24.04
     steps:
       - name: Download all artifacts
