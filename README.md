@@ -4,6 +4,11 @@
 
 > A lightweight, interactive terminal BitTorrent client built with C++17 and `libtorrent-rasterbar`.
 
+> [!WARNING]
+> **Only download or share files that you own, or that you have permission to download and share** (for example Linux ISOs, public-domain works, or openly licensed media).
+> BitTorrent **uploads to other people while you download**, and your **IP address is visible** to them.
+> Please read the [Legal Notice & Disclaimer](#legal-notice--disclaimer) before using this software.
+
 ---
 
 ## Features
@@ -87,6 +92,9 @@ sudo cmake --install build
 | `--ulimit <kB/s>` | Override upload limit in kB/s (`0` = unlimited) |
 | `-v`, `--verbose` | Show live peer list (default: on) |
 | `--no-peers` | Hide live peer list |
+| `--accept-notice` | Accept the legal notice without prompting (for scripts) |
+
+The first run shows a short legal notice that you must accept. Your choice is saved only on your computer.
 
 ### Live keyboard controls (during download)
 
@@ -109,6 +117,46 @@ sudo cmake --install build
 
 ---
 
+## Legal Notice & Disclaimer
+
+**Purpose.** tor_to_me is a personal, non-commercial project made for learning and experimenting with C++, terminal interfaces and the BitTorrent protocol. BitTorrent is a general-purpose file transfer technology with many lawful uses, such as distributing Linux distributions, open datasets and openly licensed media. This project is intended for lawful use only.
+
+**What it does not include.** tor_to_me does not host, index, search for, link to or recommend any content, and it comes with no torrents or tracker lists. You supply every magnet link or `.torrent` file yourself.
+
+**Your responsibility.** By using this software, you are responsible for:
+
+- having the right to download **and** share the files you choose;
+- following the copyright and other laws that apply where you live, and the rules of your network or internet provider;
+- checking that the files you download are safe to open.
+
+**No support for piracy.** The author does not encourage or condone copyright infringement. Please do not use this project to infringe copyright, and do not open issues or pull requests that ask for help with it or link to infringing content. They will be closed.
+
+**Uploading and privacy.** Please understand these points before you start:
+
+- While downloading, the client also **uploads** pieces of the files to other peers. In many places, sharing a file without permission is treated separately from downloading it. `--ulimit` slows uploads but does not turn them off.
+- Other peers and trackers can see your **IP address**. This software does not provide anonymity.
+- The client may ask your router to open a port automatically (UPnP / NAT-PMP).
+- The client exits when the download completes, so it does not continue seeding afterwards.
+
+**No warranty.** The software is provided "as is", without warranty of any kind. To the extent permitted by law, the author is not liable for any claim, damage or other liability arising from its use. See [LICENCE.md](LICENCE.md) for the full terms.
+
+**No affiliation.** This project is not affiliated with or endorsed by BitTorrent, Inc., the libtorrent project, or the Tor Project. It does **not** use the Tor network.
+
+*This notice is general information, not legal advice.*
+
+### Where to find legal torrents
+
+- [Ubuntu](https://ubuntu.com/download/alternative-downloads) and [Debian](https://www.debian.org/CD/torrent-cd/) installation images
+- [Internet Archive](https://archive.org/) (check the rights information for each item)
+
+---
+
+## Acknowledgements
+
+The BitTorrent protocol work is done by [libtorrent-rasterbar](https://www.libtorrent.org/) by Arvid Norberg and contributors (BSD-3-Clause). Command-line parsing uses [Boost.Program_options](https://www.boost.org/) (Boost Software License 1.0). Full licence texts are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+---
+
 ## License
 
-MIT License — see [LICENCE.md](LICENCE.md).
+The tor_to_me source code is released under the MIT License — see [LICENCE.md](LICENCE.md).
