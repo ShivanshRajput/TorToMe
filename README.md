@@ -6,7 +6,7 @@
 
 > [!WARNING]
 > **Only download or share files that you own, or that you have permission to download and share** (for example Linux ISOs, public-domain works, or openly licensed media).
-> BitTorrent **uploads to other people while you download**, and your **IP address is visible** to them.
+> BitTorrent **uploads to other people while you download, and afterwards until you stop seeding**, and your **IP address is visible** to them.
 > Please read the [Legal Notice & Disclaimer](#legal-notice--disclaimer) before using this software.
 
 ---
@@ -61,7 +61,9 @@ A Windows installer is being tested and will appear on the [Releases](https://gi
 - **Magnet links & `.torrent` files** — supports both via the interactive prompt or `--url`.
 - **Selective multi-file picker** — interactive checkbox TUI for multi-file torrents (`↑`/`↓` or `j`/`k`, `Space`, `a`, `n`, `Enter`, `q`).
 - **Resume & auto-cleanup** — saves fast-resume state outside your `Downloads` folder across restarts (`q` / `Ctrl+C`), automatically starts fresh if you delete the partial files, and cleans up `.fastresume` / `.parts` temp files once a download completes.
-- **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Paused`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
+- **Seeding you control** — when a download finishes, the app keeps sharing it and says so clearly, with the amount uploaded, ratio and time. Press `q` to stop, or use `--no-seed` to exit as soon as the download finishes.
+- **No download history** — nothing about a finished torrent is kept. See [Privacy](#privacy).
+- **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Seeding`, `Paused`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
 - **Post-metadata disk-space check** — verifies remaining selected bytes against free disk space and pauses with a warning if space is low.
 - **Live terminal controls** — `p` pause/resume, `v` toggle peers, `s` sort peers, `+`/`-` adjust download limit (±2 Mbps), `0` unlimited, `q` or `Ctrl+C` safe exit.
 - **Desktop notifications** — notifies on completion via `notify-send` (Linux) or `osascript` (macOS).
@@ -94,24 +96,34 @@ tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --uli
 | `--ulimit <kB/s>` | Override upload limit in kB/s (`0` = unlimited) |
 | `-v`, `--verbose` | Show live peer list (default: on) |
 | `--no-peers` | Hide live peer list |
+| `--no-seed` | Exit when the download finishes instead of seeding (automatic when not run in a terminal) |
 | `--accept-notice` | Accept the legal notice without prompting (for scripts) |
 
 The first run shows a short legal notice that you must accept. Your choice is saved only on your computer.
 
-### Live keyboard controls (during download)
+### Live keyboard controls
 
 | Key | Action |
 | :--- | :--- |
 | `p` | Pause / Resume |
 | `v` | Toggle live peer table |
 | `s` | Cycle peer sort (`Down↓`, `Progress%`, `Up↑`) |
-| `+` / `-` | Adjust download limit (`±2 Mbps`) |
-| `0` | Reset download limit to unlimited |
-| `q` or `Ctrl+C` | Save progress and exit safely (Linux & macOS) |
+| `+` / `-` | Adjust the download limit, or the upload limit while seeding (`±2 Mbps`) |
+| `0` | Reset that limit to unlimited |
+| `q` or `Ctrl+C` | While downloading: save progress and exit. While seeding: stop seeding and exit |
 
-### Temp resume state location
+---
 
-| OS | Temp resume state |
+## Privacy
+
+- **No history.** The app keeps no list of the torrents you download. The moment a download finishes, its resume file is deleted, before seeding starts.
+- **Unfinished downloads** need a small resume file, which includes the torrent's name, so they can continue later. It is deleted when the download finishes. To forget unfinished downloads too, delete the folder below.
+- **Notifications** say only that a download is complete, without its name, because your system may keep a notification history.
+- **No analytics or accounts.** The app does not report anything to the author.
+
+This covers what the app itself stores. The downloaded files stay on your computer, a command you type with `--url` may be saved in your terminal's history, and other peers and trackers can see your IP address while you download or seed.
+
+| OS | Resume files for unfinished downloads |
 | :--- | :--- |
 | Linux | `~/.local/state/tor_to_me/resume/` |
 | macOS | `~/Library/Caches/tor_to_me/resume/` |
@@ -196,7 +208,7 @@ sudo cmake --install build
 - While downloading, the client also **uploads** pieces of the files to other peers. In many places, sharing a file without permission is treated separately from downloading it. `--ulimit` slows uploads but does not turn them off.
 - Other peers and trackers can see your **IP address**. This software does not provide anonymity.
 - The client may ask your router to open a port automatically (UPnP / NAT-PMP).
-- The client exits when the download completes, so it does not continue seeding afterwards.
+- After a download finishes, the client **keeps uploading (seeding)** until you press `q` or close it. Use `--no-seed` to turn this off.
 
 **No warranty.** The software is provided "as is", without warranty of any kind. To the extent permitted by law, the author is not liable for any claim, damage or other liability arising from its use. See [LICENCE.md](LICENCE.md) for the full terms.
 

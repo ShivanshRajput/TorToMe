@@ -18,6 +18,7 @@ static int run(int argc, char* argv[]) {
         ("path,p", po::value<std::string>()->default_value(""), "Download path (defaults to Downloads folder)")
         ("verbose,v", "Show live peer list (default: on)")
         ("no-peers", "Hide live peer list")
+        ("no-seed", "Exit when the download finishes instead of seeding")
         ("accept-notice", "Accept the legal notice without prompting (for scripts)");
 
     po::variables_map vm;
@@ -119,11 +120,12 @@ static int run(int argc, char* argv[]) {
     opts.ulimit_bps = ulimit_kbps > 0 ? ulimit_kbps * 1024 : 0; // default unlimited
     opts.verbose = show_peers;
     opts.notify_on_finish = true;
+    // Without a terminal nobody could see or stop the seeding, so exit when finished
+    opts.seed_after_finish = vm.count("no-seed") == 0 && TerminalInput::is_tty() && ui::stdoutIsTty();
 
     TorrentEngine engine(opts);
     if (!engine.start()) return 1;
-    engine.loop();
-    return 0;
+    return engine.loop() ? 0 : 1;
 }
 
 int main(int argc, char* argv[]) {

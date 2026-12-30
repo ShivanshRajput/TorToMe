@@ -211,8 +211,8 @@ jobs:
           $sha = $l1.GetString([Security.Cryptography.SHA1]::Create().ComputeHash($data))
           $torrent = "d4:infod6:lengthi$($data.Length)e4:name5:a.txt12:piece lengthi16384e6:pieces20:${sha}7:privatei1eee"
           [IO.File]::WriteAllBytes("$t\a.torrent", $l1.GetBytes($torrent))
-          $out = & $exe --accept-notice --no-peers --url "$t\a.torrent" --path $dl | Out-String
-          if ($out -notmatch "All files completed") { Write-Host $out; throw "Test download did not complete" }
+          $out = & $exe --accept-notice --no-peers --no-seed --url "$t\a.torrent" --path $dl | Out-String
+          if ($out -notmatch "Download complete") { Write-Host $out; throw "Test download did not complete" }
           Run-Setup "$dir\unins000.exe"
           Start-Sleep 5
           if (Test-Path $exe) { throw "Uninstall left the app behind" }
@@ -270,7 +270,7 @@ jobs:
           printf '\n\n' | run tor_to_me --accept-notice --url missing.torrent > out.txt 2>&1 || true
           cat out.txt
           grep -q "Download path: /downloads" out.txt
-          run --entrypoint sh tor_to_me -c 'touch /downloads/ok && ls /data/.local/state/tor_to_me/legal_notice_accepted_v1'
+          run --entrypoint sh tor_to_me -c 'touch /downloads/ok && ls /data/.local/state/tor_to_me/legal_notice_accepted_v2'
           test -f "$RUNNER_TEMP/dl/ok"
 
   release:

@@ -18,6 +18,9 @@ struct DownloadStats {
     int peers = 0;
     int dlimit_bps = 0;   // 0 = unlimited
     int ulimit_bps = 0;   // 0 = unlimited
+    bool seeding = false; // finished and sharing: shows the seeding view
+    long long uploaded_bytes = 0;
+    long long seeding_seconds = 0;
 };
 
 // Render progress bar with real state, ETA, seeders/peers, and active limits.

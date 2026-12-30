@@ -163,7 +163,7 @@ namespace {
 // Lives next to the resume folder. Bump the version if the notice text changes
 // in a way that users should accept again.
 fs::path notice_marker_path() {
-    return fs::path(get_resume_dir()).parent_path() / "legal_notice_accepted_v1";
+    return fs::path(get_resume_dir()).parent_path() / "legal_notice_accepted_v2";
 }
 
 } // namespace

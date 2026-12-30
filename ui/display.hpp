@@ -10,14 +10,17 @@
 
 namespace ui {
 
-// Speed sample used for summary printing
-struct SpeedSample {
-    int down_kBps = 0;
-    int up_kBps = 0;
-    int peers = 0;
+// What to print when a completed torrent is closed
+struct TransferSummary {
+    std::string name;
     long long done_bytes = 0;
     long long total_bytes = 0;
+    long long uploaded_bytes = 0;
+    long long download_seconds = 0;
 };
+
+// True if output goes to a terminal rather than a file or another program
+bool stdoutIsTty();
 
 // lifecycle
 void init();
@@ -56,7 +59,7 @@ void showPeers(const std::vector<PeerInfo>& peers,
 void showEventLog(const std::deque<std::string>& events, int max_items = 4);
 
 // print final summary
-void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start);
+void printSummary(const TransferSummary& s);
 
 } // namespace ui
 

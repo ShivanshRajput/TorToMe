@@ -11,6 +11,7 @@ struct EngineOptions {
     int dlimit_bps = 0; // bytes/sec (0 = unlimited)
     bool verbose = true;
     bool notify_on_finish = true;
+    bool seed_after_finish = true; // keep sharing until the user stops it
     std::string save_path;
     std::string source; // magnet URI or path to .torrent file
 };
@@ -23,8 +24,9 @@ public:
     // Add magnet and initialize; returns true on success
     bool start();
 
-    // Block until finished (handles display updates itself)
-    void loop();
+    // Block until the user quits, or until finished when not seeding.
+    // Returns false if the torrent failed.
+    bool loop();
 
     // Stop and cleanup early
     void stop();

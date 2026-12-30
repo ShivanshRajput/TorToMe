@@ -123,6 +123,8 @@ void ensureWindowsVirtualTerminal() {
 #endif
 }
 
+} // namespace
+
 bool stdoutIsTty() {
 #if defined(_WIN32)
     return _isatty(_fileno(stdout)) != 0;
@@ -130,8 +132,6 @@ bool stdoutIsTty() {
     return isatty(STDOUT_FILENO) != 0;
 #endif
 }
-
-} // namespace
 
 void init() {
     ensureWindowsVirtualTerminal();
@@ -191,7 +191,8 @@ bool promptLegalNotice() {
         "tor_to_me is a general-purpose BitTorrent client.",
         "",
         "• Only download files you own or have permission to share.",
-        "• You also UPLOAD to other people while downloading.",
+        "• You also UPLOAD to other people while downloading, and",
+        "  afterwards until you stop seeding.",
         "• Your IP address is visible to them. This is not Tor or a VPN.",
         "• You are responsible for how you use this software.",
         "",
@@ -376,17 +377,15 @@ void showEventLog(const std::deque<std::string>& events, int max_items) {
     }
 }
 
-void printSummary(const std::string& name, const SpeedSample& s, std::chrono::steady_clock::time_point start) {
-    auto end = std::chrono::steady_clock::now();
-    auto elapsed_s = std::chrono::duration_cast<std::chrono::seconds>(end - start).count();
+void printSummary(const TransferSummary& s) {
     std::cout << "\n\033[36m=== Download Summary ===\033[0m\n";
-    std::cout << "File: " << name << "\n";
-    std::cout << "Size: " << std::fixed << std::setprecision(2) << (double)s.total_bytes / (1024.0*1024.0) << " MB\n";
-    std::cout << "Downloaded: " << std::fixed << std::setprecision(2) << (double)s.done_bytes / (1024.0*1024.0) << " MB\n";
-    std::cout << "Time: " << elapsed_s << " s\n";
-    if (elapsed_s > 0) {
-        double avg = (double)s.done_bytes / (double)elapsed_s;
-        std::cout << "Average speed: " << std::fixed << std::setprecision(2) << avg / 1024.0 << " kB/s\n";
+    std::cout << "File: " << s.name << "\n";
+    std::cout << "Downloaded: " << formatBytes(s.done_bytes) << " of " << formatBytes(s.total_bytes) << "\n";
+    std::cout << "Uploaded: " << formatBytes(s.uploaded_bytes) << "\n";
+    std::cout << "Download time: " << s.download_seconds << " s\n";
+    if (s.download_seconds > 0) {
+        std::cout << "Average speed: "
+                  << formatBytes(s.done_bytes / s.download_seconds) << "/s\n";
     }
     std::cout << "\033[32m=========================\033[0m\n";
 }

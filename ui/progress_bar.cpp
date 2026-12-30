@@ -102,8 +102,41 @@ std::string sanitizeTitle(std::string s, std::size_t max_len) {
 
 } // namespace
 
+// Same height as the download view (9 lines), so the layout below it does not move
+static void renderSeedingView(const DownloadStats& stats, int cols) {
+    const bool paused = (stats.state == "Paused");
+    std::string title = sanitizeTitle(stats.name, static_cast<std::size_t>(std::max(24, cols - 20)));
+    double ratio = stats.done_bytes > 0
+        ? static_cast<double>(stats.uploaded_bytes) / static_cast<double>(stats.done_bytes) : 0.0;
+
+    std::ostringstream oss;
+    oss << "\033[2K\n";
+    oss << "\033[2K" << BOLD << CYAN << title << RESET << "   "
+        << (paused ? YELLOW : CYAN) << (paused ? "[Seeding paused]" : "[Seeding]") << RESET << "\n";
+    oss << "\033[2K\n";
+    oss << "\033[2K" << BOLD << GREEN << "✔ Download complete (" << formatSize(stats.done_bytes) << ")" << RESET << "\n";
+    oss << "\033[2K" << BOLD << YELLOW
+        << (paused ? "‖ Sharing is paused. Press p to continue, or q to exit."
+                   : "↑ Still sharing it with others. Press q to stop seeding and exit.")
+        << RESET << "\n";
+    oss << "\033[2K\n";
+    oss << "\033[2K  " << DIM << "Uploaded   : " << RESET << formatSize(stats.uploaded_bytes)
+        << DIM << "  (ratio " << std::fixed << std::setprecision(2) << ratio << ")" << RESET << "\n";
+    oss << "\033[2K  " << DIM << "Speed      : " << RESET
+        << YELLOW << "↑ " << std::left << std::setw(12) << formatRate(stats.up_kBps) << RESET
+        << DIM << "Limit: ↑ " << formatLimit(stats.ulimit_bps) << RESET << "\n";
+    oss << "\033[2K  " << DIM << "Seeding for: " << RESET << std::left << std::setw(14)
+        << formatEta(static_cast<int>(stats.seeding_seconds))
+        << DIM << "Peers: " << RESET << stats.peers << "\n";
+    std::cout << oss.str() << std::flush;
+}
+
 void renderProgressBar(const DownloadStats& stats) {
     int cols = get_terminal_size().cols;
+    if (stats.seeding) {
+        renderSeedingView(stats, cols);
+        return;
+    }
     double pct = std::clamp(stats.progress_percent, 0.0, 100.0);
 
     // Wide, uncluttered bar: scales up to 80 columns wide (reserves room for "[...]  100.0%")
