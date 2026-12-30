@@ -11,13 +11,53 @@
 
 ---
 
+## Quick start (Linux & macOS)
+
+**1. Install.** Paste this into a terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ShivanshRajput/TorToMe/main/install.sh | sh
+```
+
+**2. Run.** Use the command the installer prints at the end, usually:
+
+```bash
+tor_to_me
+```
+
+**3. Try it with a legal torrent.** When asked, paste this link to *Sintel*, a free, openly licensed film by the Blender Foundation (about 123 MB). Press Enter at the other questions to accept the defaults.
+
+```text
+magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10&dn=Sintel&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337
+```
+
+<details>
+<summary><b>What does the installer do, and how do I uninstall?</b></summary>
+
+[`install.sh`](install.sh) installs the needed build tools and libraries if they are missing (it may ask for your password), builds the app, and copies it to `~/.local`. It works on Ubuntu, Debian, Fedora, Arch and similar systems, and on macOS with [Homebrew](https://brew.sh). You can read the script before running it.
+
+To uninstall the app and its saved state (your downloads are not touched):
+
+```bash
+rm -rf ~/.local/bin/tor_to_me ~/.local/share/doc/tor_to_me \
+  ~/.local/state/tor_to_me ~/Library/Caches/tor_to_me
+```
+
+The libraries stay installed, because other apps may use them.
+
+</details>
+
+Prefer Docker or building it yourself? See [Other ways to install](#other-ways-to-install).
+
+---
+
 ## Features
 
 - **Interactive terminal wizard** — run `tor_to_me` with no flags to paste a magnet link or drag-and-drop a `.torrent` file, pick your download folder (auto-detects your OS `Downloads` folder), and toggle the live peer list. Download and upload speeds default to **unlimited**.
 - **Magnet links & `.torrent` files** — supports both via the interactive prompt or `--url`.
 - **Selective multi-file picker** — interactive checkbox TUI for multi-file torrents (`↑`/`↓` or `j`/`k`, `Space`, `a`, `n`, `Enter`, `q`).
 - **Resume & auto-cleanup** — saves fast-resume state outside your `Downloads` folder across restarts (`q` / `Ctrl+C`), automatically starts fresh if you delete the partial files, and cleans up `.fastresume` / `.parts` temp files once a download completes.
-- **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Paused`, `Seeding`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
+- **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Paused`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
 - **Post-metadata disk-space check** — verifies remaining selected bytes against free disk space and pauses with a warning if space is low.
 - **Live terminal controls** — `p` pause/resume, `v` toggle peers, `s` sort peers, `+`/`-` adjust download limit (±2 Mbps), `0` unlimited, `q` or `Ctrl+C` safe exit.
 - **Desktop notifications** — notifies on completion via `notify-send` (Linux) or `osascript` (macOS).
@@ -25,63 +65,11 @@
 
 ---
 
-## Prerequisites
-
-### Debian / Ubuntu
-```bash
-sudo apt update
-sudo apt install -y build-essential cmake pkg-config \
-  libboost-program-options-dev libtorrent-rasterbar-dev
-```
-
-### Fedora
-```bash
-sudo dnf install -y gcc-c++ cmake pkgconf boost-devel rb_libtorrent-devel
-```
-
-### Arch Linux
-```bash
-sudo pacman -Syu base-devel cmake boost libtorrent-rasterbar
-```
-
-### macOS (Homebrew)
-```bash
-brew install cmake pkg-config boost libtorrent-rasterbar
-```
-
----
-
-## Build & Install
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-```
-
-The compiled binary is `./build/tor_to_me`.
-
-To install system-wide:
-```bash
-sudo cmake --install build
-```
-
-### Docker
-
-```bash
-docker build -t tor_to_me .
-docker run --rm -it --user "$(id -u):$(id -g)" \
-  -v "$HOME/Downloads:/downloads" -v tor_to_me_data:/data tor_to_me
-```
-
-Keep the default folder (`/downloads`) when asked. It is your real `Downloads` folder; files saved anywhere else are deleted with the container.
-
----
-
 ## Usage
 
 ### Interactive mode (recommended)
 ```bash
-./build/tor_to_me
+tor_to_me
 ```
 1. Paste a `magnet:?...` link or drag-and-drop a `.torrent` file.
 2. Press Enter to use your detected `Downloads` folder (or paste a custom path).
@@ -90,7 +78,7 @@ Keep the default folder (`/downloads`) when asked. It is your real `Downloads` f
 
 ### CLI flags (non-interactive / overrides)
 ```bash
-./build/tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --ulimit 256
+tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --ulimit 256
 ```
 
 | Flag | Description |
@@ -124,6 +112,64 @@ The first run shows a short legal notice that you must accept. Your choice is sa
 | Linux | `~/.local/state/tor_to_me/resume/` |
 | macOS | `~/Library/Caches/tor_to_me/resume/` |
 | Windows | `%LOCALAPPDATA%\tor_to_me\resume\` |
+
+---
+
+## Other ways to install
+
+### Docker
+
+```bash
+git clone https://github.com/ShivanshRajput/TorToMe.git
+cd TorToMe
+docker build -t tor_to_me .
+docker run --rm -it --user "$(id -u):$(id -g)" \
+  -v "$HOME/Downloads:/downloads" -v tor_to_me_data:/data tor_to_me
+```
+
+Keep the default folder (`/downloads`) when asked. It is your real `Downloads` folder; files saved anywhere else are deleted with the container.
+
+### Build it yourself
+
+First install the tools and libraries for your system:
+
+#### Debian / Ubuntu
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake pkg-config \
+  libboost-program-options-dev libtorrent-rasterbar-dev
+```
+
+#### Fedora
+```bash
+sudo dnf install -y gcc-c++ cmake pkgconf boost-devel rb_libtorrent-devel
+```
+
+#### Arch Linux
+```bash
+sudo pacman -Syu base-devel cmake boost libtorrent-rasterbar
+```
+
+#### macOS (Homebrew)
+```bash
+brew install cmake pkg-config boost libtorrent-rasterbar
+```
+
+Then get the code and build it:
+
+```bash
+git clone https://github.com/ShivanshRajput/TorToMe.git
+cd TorToMe
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+The compiled binary is `./build/tor_to_me`.
+
+To install system-wide:
+```bash
+sudo cmake --install build
+```
 
 ---
 
