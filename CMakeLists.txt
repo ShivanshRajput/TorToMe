@@ -60,12 +60,15 @@ else()
     )
 endif()
 
+target_compile_definitions(tor_to_me PRIVATE TOR_TO_ME_VERSION="${PROJECT_VERSION}")
+
 if(WIN32)
     target_compile_definitions(tor_to_me PRIVATE _WIN32_WINNT=0x0A00 WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()
 if(MSVC)
     target_compile_options(tor_to_me PRIVATE /utf-8)
-    target_sources(tor_to_me PRIVATE packaging/windows/tor_to_me.manifest)
+    configure_file(packaging/windows/version.rc.in version.rc @ONLY)
+    target_sources(tor_to_me PRIVATE packaging/windows/tor_to_me.manifest ${CMAKE_CURRENT_BINARY_DIR}/version.rc)
     # Ship the Visual C++ runtime next to the app, as many PCs do not have it
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
     include(InstallRequiredSystemLibraries)
@@ -89,6 +92,7 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENCE.md")
 if(UNIX AND NOT APPLE)
     set(CPACK_GENERATOR "DEB;TGZ")
     # Debian / Ubuntu
+    set(CPACK_DEBIAN_PACKAGE_NAME "tor-to-me") # Debian does not allow underscores
     set(CPACK_DEBIAN_PACKAGE_SECTION "net")
     set(CPACK_DEBIAN_PACKAGE_PRIORITY "optional")
     set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)

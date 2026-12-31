@@ -49,9 +49,15 @@ The libraries stay installed, because other apps may use them.
 
 Prefer Docker or building it yourself? See [Other ways to install](#other-ways-to-install).
 
-### Windows
+## Windows
 
-A Windows installer is being tested and will appear on the [Releases](https://github.com/ShivanshRajput/TorToMe/releases) page. Until then, you can use the app through [WSL](https://learn.microsoft.com/windows/wsl/install) (Linux inside Windows): run `wsl --install` in PowerShell as administrator, restart, open **Ubuntu** from the Start menu, and follow the Linux steps above.
+**1. Download** the file ending in `windows-x64-setup.exe` from the [latest release](https://github.com/ShivanshRajput/TorToMe/releases/latest).
+
+**2. Run it.** The app is new and not code-signed, so Windows may say "Windows protected your PC". Choose **More info**, then **Run anyway**.
+
+**3. Open TorToMe** from the Start menu and paste the sample link above to try it.
+
+Prefer not to install anything? Download the `portable.zip`, unzip it and run `tor_to_me.exe`.
 
 ---
 
@@ -90,6 +96,7 @@ tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --uli
 | Flag | Description |
 | :--- | :--- |
 | `-h`, `--help` | Show help |
+| `--version` | Show the version |
 | `-u`, `--url <SOURCE>` | Magnet link or path to a `.torrent` file |
 | `-p`, `--path <DIR>` | Download folder (defaults to `Downloads`) |
 | `--dlimit <kB/s>` | Override download limit in kB/s (`0` = unlimited) |

@@ -17,8 +17,28 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # CMakeLists.txt is the only place the version is set; a release tag must match it
+      - id: v
+        run: |
+          v=$(sed -n 's/^project(tor_to_me VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          test -n "$v"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $v in CMakeLists.txt" >&2
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
   linux-deb:
     name: Linux DEB (${{ matrix.os }})
+    needs: version
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -44,25 +64,25 @@ jobs:
       - name: Smoke test
         run: ./build/tor_to_me --help
 
-      - name: Package (.deb & .tar.gz)
+      - name: Package (.deb)
         run: |
-          mkdir -p dist
           cpack -G DEB --config build/CPackConfig.cmake -B dist
-          for f in dist/*.deb; do
-            mv "$f" "${f%.deb}-${{ matrix.label }}.deb"
-          done
-          if [ "${{ matrix.label }}" = "ubuntu24.04" ]; then
-            cpack -G TGZ --config build/CPackConfig.cmake -B dist
-          fi
+          mv dist/*.deb "dist/TorToMe-${{ needs.version.outputs.version }}-${{ matrix.label }}-amd64.deb"
 
-      - name: Upload artifacts
+      - name: Test the package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          test "$(/usr/bin/tor_to_me --version)" = "TorToMe ${{ needs.version.outputs.version }}"
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.label }}
-          path: dist/*
+          name: TorToMe-${{ needs.version.outputs.version }}-${{ matrix.label }}
+          path: dist/*.deb
 
   linux-rpm:
     name: Linux RPM (Fedora)
+    needs: version
     runs-on: ubuntu-24.04
     container: fedora:latest
     steps:
@@ -83,17 +103,23 @@ jobs:
 
       - name: Package (.rpm)
         run: |
-          mkdir -p dist
           cpack -G RPM --config build/CPackConfig.cmake -B dist
+          mv dist/*.rpm "dist/TorToMe-${{ needs.version.outputs.version }}-fedora-x86_64.rpm"
+
+      - name: Test the package
+        run: |
+          dnf install -y ./dist/*.rpm
+          test "$(/usr/bin/tor_to_me --version)" = "TorToMe ${{ needs.version.outputs.version }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linux-fedora-rpm
+          name: TorToMe-${{ needs.version.outputs.version }}-fedora
           path: dist/*.rpm
 
   macos:
     name: macOS (Homebrew)
+    needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -109,20 +135,9 @@ jobs:
       - name: Smoke test
         run: ./build/tor_to_me --help
 
-      - name: Package (.tar.gz)
-        run: |
-          mkdir -p dist
-          cmake --install build --prefix dist/tor_to_me-macos
-          tar -C dist -czf dist/tor_to_me-macos-arm64.tar.gz tor_to_me-macos
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-arm64
-          path: dist/*.tar.gz
-
   windows:
     name: Windows (x64 via vcpkg)
+    needs: version
     runs-on: windows-latest
     env:
       TRIPLET: x64-windows-rel
@@ -180,9 +195,8 @@ jobs:
             if (-not (Test-Path "$app\$f")) { throw "$f is missing from the package" }
           }
           Get-ChildItem $app | Format-Table Name, Length
-          Compress-Archive -Path $app -DestinationPath dist\TorToMe-windows-x64.zip -Force
-          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(tor_to_me VERSION ([\d.]+)').Matches[0].Groups[1].Value
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" `
+          Compress-Archive -Path $app -DestinationPath "dist\TorToMe-${{ needs.version.outputs.version }}-windows-x64-portable.zip" -Force
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=${{ needs.version.outputs.version }}" `
             "/DSourceDir=$app" "/DOutputDir=$PWD\dist" packaging\windows\TorToMe.iss
           if ($LASTEXITCODE) { exit 1 }
 
@@ -193,7 +207,7 @@ jobs:
             if (-not $p.WaitForExit(120000)) { throw "$exe did not finish" }
             if ($p.ExitCode) { throw "$exe failed with code $($p.ExitCode)" }
           }
-          Run-Setup "$PWD\dist\TorToMe-Setup.exe"
+          Run-Setup "$PWD\dist\TorToMe-${{ needs.version.outputs.version }}-windows-x64-setup.exe"
           $dir = "$env:LOCALAPPDATA\Programs\TorToMe"
           $exe = "$dir\tor_to_me.exe"
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TorToMe.lnk")) { throw "No Start menu shortcut" }
@@ -201,6 +215,8 @@ jobs:
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           & $exe --help
           if ($LASTEXITCODE) { throw "The app does not start" }
+          $info = (Get-Item $exe).VersionInfo
+          if ($info.ProductName -ne "TorToMe" -or $info.ProductVersion -ne "${{ needs.version.outputs.version }}") { throw "Wrong version details: $info" }
           # Check a finished download end to end, in a folder with non-English letters
           $t = "$env:RUNNER_TEMP\t"
           $dl = "$t\d$([char]0xE9)j$([char]0xE0) $([char]0x0939)"
@@ -221,10 +237,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x64
+          name: TorToMe-${{ needs.version.outputs.version }}-windows-x64
           path: |
-            dist/TorToMe-Setup.exe
-            dist/TorToMe-windows-x64.zip
+            dist/TorToMe-*-setup.exe
+            dist/TorToMe-*-portable.zip
 
   install-script:
     name: install.sh (${{ matrix.name }})
@@ -276,17 +292,30 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-deb, linux-rpm, macos, windows, docker, install-script]
+    needs: [version, linux-deb, linux-rpm, macos, windows, docker, install-script]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
+      - name: Checksums and notes
+        run: |
+          (cd release-assets && sha256sum TorToMe-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          sed 's/@VERSION@/${{ needs.version.outputs.version }}/g' packaging/release-notes.md > notes.md
+          # Every file the notes mention must really be attached
+          grep -o 'TorToMe-[^`]*' notes.md | grep -E '\.(exe|zip|deb|rpm)$' | while read -r f; do
+            test -f "release-assets/$f" || { echo "Missing: $f" >&2; exit 1; }
+          done
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: TorToMe ${{ needs.version.outputs.version }}
+          body_path: notes.md
           files: release-assets/*
+          fail_on_unmatched_files: true

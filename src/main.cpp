@@ -12,6 +12,7 @@ static int run(int argc, char* argv[]) {
     po::options_description desc("tor_to_me options");
     desc.add_options()
         ("help,h", "Show help")
+        ("version", "Show the version")
         ("url,u", po::value<std::string>()->value_name("SOURCE")->default_value(""), "Magnet link or path to a .torrent file")
         ("ulimit", po::value<int>()->default_value(0), "Upload limit (kB/s, 0 = unlimited)")
         ("dlimit", po::value<int>()->default_value(0), "Download limit (kB/s, 0 = unlimited)")
@@ -27,6 +28,11 @@ static int run(int argc, char* argv[]) {
 
         if (vm.count("help")) {
             std::cout << desc << '\n';
+            return 0;
+        }
+
+        if (vm.count("version")) {
+            std::cout << "TorToMe " << TOR_TO_ME_VERSION << '\n';
             return 0;
         }
 
