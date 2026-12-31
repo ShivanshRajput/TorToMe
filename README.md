@@ -63,7 +63,8 @@ Prefer not to install anything? Download the `portable.zip`, unzip it and run `t
 
 ## Features
 
-- **Interactive terminal wizard** — run `tor_to_me` with no flags to paste a magnet link or drag-and-drop a `.torrent` file, pick your download folder (auto-detects your OS `Downloads` folder), and toggle the live peer list. Download and upload speeds default to **unlimited**.
+- **Interactive terminal wizard** — run `tor_to_me` with no flags to paste a magnet link or drag-and-drop a `.torrent` file and pick your download folder (auto-detects your OS `Downloads` folder). Download and upload speeds default to **unlimited**.
+- **Live piece map** — a grid of green blocks shows which parts of the torrent you have, which are arriving, and which are missing, updated up to 20 times a second. Light pink means only one connected peer has that part; dark pink means none do. Press `v` to see the peer table instead.
 - **Magnet links & `.torrent` files** — supports both via the interactive prompt or `--url`.
 - **Selective multi-file picker** — interactive checkbox TUI for multi-file torrents (`↑`/`↓` or `j`/`k`, `Space`, `a`, `n`, `Enter`, `q`).
 - **Resume & auto-cleanup** — saves fast-resume state outside your `Downloads` folder across restarts (`q` / `Ctrl+C`), automatically starts fresh if you delete the partial files, and cleans up `.fastresume` / `.parts` temp files once a download completes.
@@ -71,7 +72,7 @@ Prefer not to install anything? Download the `portable.zip`, unzip it and run `t
 - **No download history** — nothing about a finished torrent is kept. See [Privacy](#privacy).
 - **Real status & ETA** — shows state (`Fetching metadata`, `Checking files`, `Downloading`, `Seeding`, `Paused`), smoothed ETA, seeders/peers, active speed limit, and a persistent recent-events log.
 - **Post-metadata disk-space check** — verifies remaining selected bytes against free disk space and pauses with a warning if space is low.
-- **Live terminal controls** — `p` pause/resume, `v` toggle peers, `s` sort peers, `+`/`-` adjust download limit (±2 Mbps), `0` unlimited, `q` or `Ctrl+C` safe exit.
+- **Live terminal controls** — `p` pause/resume, `v` switch between the piece map and peers, `s` sort peers, `+`/`-` adjust download limit (±2 Mbps), `0` unlimited, `q` or `Ctrl+C` safe exit.
 - **Desktop notifications** — notifies on completion via `notify-send` (Linux) or `osascript` (macOS).
 - **Speed tuning** — parallel downloading via libtorrent with DHT, LSD, UPnP, NAT-PMP, scaled `aio_threads`, and raised connection/request queue limits.
 
@@ -85,8 +86,7 @@ tor_to_me
 ```
 1. Paste a `magnet:?...` link or drag-and-drop a `.torrent` file.
 2. Press Enter to use your detected `Downloads` folder (or paste a custom path).
-3. Choose whether to show the live peer table (`Y` by default).
-4. For multi-file torrents, use the checkbox UI to pick which files to download.
+3. For multi-file torrents, use the checkbox UI to pick which files to download.
 
 ### CLI flags (non-interactive / overrides)
 ```bash
@@ -101,8 +101,8 @@ tor_to_me --url "magnet:?xt=urn:btih:..." --path ~/Downloads --dlimit 2048 --uli
 | `-p`, `--path <DIR>` | Download folder (defaults to `Downloads`) |
 | `--dlimit <kB/s>` | Override download limit in kB/s (`0` = unlimited) |
 | `--ulimit <kB/s>` | Override upload limit in kB/s (`0` = unlimited) |
-| `-v`, `--verbose` | Show live peer list (default: on) |
-| `--no-peers` | Hide live peer list |
+| `-v`, `--verbose` | Start with the peer table instead of the piece map |
+| `--no-peers` | Start with the piece map (default) |
 | `--no-seed` | Exit when the download finishes instead of seeding (automatic when not run in a terminal) |
 | `--accept-notice` | Accept the legal notice without prompting (for scripts) |
 
@@ -113,8 +113,8 @@ The first run shows a short legal notice that you must accept. Your choice is sa
 | Key | Action |
 | :--- | :--- |
 | `p` | Pause / Resume |
-| `v` | Toggle live peer table |
-| `s` | Cycle peer sort (`Down↓`, `Progress%`, `Up↑`) |
+| `v` | Switch between the piece map and the peer table |
+| `s` | In the peer table: cycle the sort order (`Down↓`, `Progress%`, `Up↑`) |
 | `+` / `-` | Adjust the download limit, or the upload limit while seeding (`±2 Mbps`) |
 | `0` | Reset that limit to unlimited |
 | `q` or `Ctrl+C` | While downloading: save progress and exit. While seeding: stop seeding and exit |

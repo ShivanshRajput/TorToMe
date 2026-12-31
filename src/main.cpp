@@ -17,8 +17,8 @@ static int run(int argc, char* argv[]) {
         ("ulimit", po::value<int>()->default_value(0), "Upload limit (kB/s, 0 = unlimited)")
         ("dlimit", po::value<int>()->default_value(0), "Download limit (kB/s, 0 = unlimited)")
         ("path,p", po::value<std::string>()->default_value(""), "Download path (defaults to Downloads folder)")
-        ("verbose,v", "Show live peer list (default: on)")
-        ("no-peers", "Hide live peer list")
+        ("verbose,v", "Start with the peer table instead of the piece map")
+        ("no-peers", "Start with the piece map (the default)")
         ("no-seed", "Exit when the download finishes instead of seeding")
         ("accept-notice", "Accept the legal notice without prompting (for scripts)");
 
@@ -46,10 +46,8 @@ static int run(int argc, char* argv[]) {
     std::string user_path = vm["path"].as<std::string>();
     std::string default_download_path = detect_downloads_dir();
 
-    bool has_peer_flag = vm.count("verbose") > 0 || vm.count("no-peers") > 0;
     bool interactive = source_arg.empty() || user_path.empty();
     bool prompted_source = false;
-    bool show_peers = vm.count("no-peers") == 0;
 
     if (interactive) {
         ui::init();
@@ -97,15 +95,6 @@ static int run(int argc, char* argv[]) {
         }
     }
 
-    if (interactive && !has_peer_flag) {
-        int peer_choice = ui::promptShowPeers(prompted_source, true);
-        if (peer_choice < 0) {
-            std::cout << "Cancelled.\n";
-            return 0;
-        }
-        show_peers = (peer_choice == 1);
-    }
-
     std::string download_path = get_download_path(chosen_path, default_download_path);
     if (download_path.empty()) {
         return 1;
@@ -124,7 +113,7 @@ static int run(int argc, char* argv[]) {
     opts.save_path = download_path;
     opts.dlimit_bps = dlimit_kbps > 0 ? dlimit_kbps * 1024 : 0; // default unlimited
     opts.ulimit_bps = ulimit_kbps > 0 ? ulimit_kbps * 1024 : 0; // default unlimited
-    opts.verbose = show_peers;
+    opts.show_peers = vm.count("verbose") > 0 && vm.count("no-peers") == 0;
     opts.notify_on_finish = true;
     // Without a terminal nobody could see or stop the seeding, so exit when finished
     opts.seed_after_finish = vm.count("no-seed") == 0 && TerminalInput::is_tty() && ui::stdoutIsTty();

@@ -140,7 +140,7 @@ void renderProgressBar(const DownloadStats& stats) {
     double pct = std::clamp(stats.progress_percent, 0.0, 100.0);
 
     // Wide, uncluttered bar: scales up to 80 columns wide (reserves room for "[...]  100.0%")
-    int barWidth = std::clamp(cols - 12, 30, 80);
+    int barWidth = progressBarWidth(cols);
     int filled = std::clamp(static_cast<int>((pct * static_cast<double>(barWidth)) / 100.0), 0, barWidth);
     int remaining = barWidth - filled;
 

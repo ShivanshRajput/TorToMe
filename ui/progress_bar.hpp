@@ -1,6 +1,7 @@
 #ifndef UI_PROGRESS_BAR_HPP
 #define UI_PROGRESS_BAR_HPP
 
+#include <algorithm>
 #include <string>
 
 namespace ui {
@@ -22,6 +23,11 @@ struct DownloadStats {
     long long uploaded_bytes = 0;
     long long seeding_seconds = 0;
 };
+
+// The bar grows with the window, up to 80 characters
+inline int progressBarWidth(int cols) { return std::clamp(cols - 12, 30, 80); }
+// Full width of the bar line, "[...]  100.0%", so other parts can line up with it
+inline int progressLineWidth(int cols) { return progressBarWidth(cols) + 10; }
 
 // Render progress bar with real state, ETA, seeders/peers, and active limits.
 void renderProgressBar(const DownloadStats& stats);

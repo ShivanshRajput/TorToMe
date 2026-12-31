@@ -5,6 +5,7 @@
 #include "terminal_size.h"
 #include "ui.h"
 #include "../ui/file_selector.hpp"
+#include "../ui/piece_map.hpp"
 
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/download_priority.hpp>
@@ -42,6 +43,8 @@ static volatile std::sig_atomic_t g_sigint = 0;
 static void sigint_handler(int) { g_sigint = 1; }
 
 namespace {
+
+constexpr int kFrameMs = 50; // 20 frames per second while downloading
 
 // libtorrent 2.1 renamed these; support both 2.0 and 2.1
 const lt::file_storage& file_layout(const lt::torrent_info& ti) {
@@ -167,6 +170,9 @@ struct TorrentEngine::Impl {
     bool seeding = false; // finished, and still sharing until the user stops
     std::chrono::steady_clock::time_point finished_time{};
     std::string error_message;
+    // These change slowly or are costly to ask for, so they are refreshed once a second
+    std::vector<lt::download_priority_t> piece_priorities;
+    std::vector<int> piece_availability;
     std::deque<std::string> event_log;
 
     Impl(const EngineOptions& o) : opts(o) {
@@ -249,9 +255,48 @@ struct TorrentEngine::Impl {
         std::cout << "\033[2K\n\033[2K\033[2m"
                   << (seeding ? "[q] Stop seeding  " : "")
                   << "[p] " << (user_paused ? "Resume" : "Pause")
-                  << "  [v] Peers  [s] Sort:" << peer_sort_label()
+                  << (opts.show_peers ? std::string("  [v] Map  [s] Sort:") + peer_sort_label() : "  [v] Peers")
                   << "  [+/-] Lim  [0] Max" << (seeding ? "" : "  [q]/Ctrl+C Quit")
                   << "\033[0m";
+    }
+
+    // Current state of every piece, for the piece map
+    std::vector<ui::MapPiece> collect_pieces(const lt::torrent_status& s, bool refresh_slow_data) {
+        auto ti = th.torrent_file();
+        const std::size_t count = ti ? static_cast<std::size_t>(ti->num_pieces()) : 0;
+        std::vector<ui::MapPiece> map(count);
+        auto have = [&s](std::size_t i) {
+            return s.is_seeding || (i < static_cast<std::size_t>(s.pieces.size()) &&
+                                    s.pieces[lt::piece_index_t{static_cast<int>(i)}]);
+        };
+        if (count > 0 && !s.is_seeding) {
+            if (refresh_slow_data || piece_priorities.size() != count) {
+                piece_priorities = th.get_piece_priorities();
+                piece_availability.clear();
+                // With only a few peers almost everything would count as rare
+                if (s.num_peers >= 3 && !s.is_finished) th.piece_availability(piece_availability);
+            }
+            for (std::size_t i = 0; i < count && i < piece_priorities.size(); ++i) {
+                map[i].skipped = (piece_priorities[i] == lt::dont_download);
+            }
+            for (const lt::partial_piece_info& p : th.get_download_queue()) {
+                const auto i = static_cast<std::size_t>(static_cast<int>(p.piece_index));
+                if (i >= count || p.blocks_in_piece <= 0) continue;
+                // Not complete until its hash is checked, so stay below 1
+                map[i].filled = std::min(0.99, static_cast<double>(p.finished + p.writing) / p.blocks_in_piece);
+                map[i].arriving = !user_paused && (p.requested > 0 || p.writing > 0);
+            }
+            for (std::size_t i = 0; i < count && i < piece_availability.size(); ++i) {
+                map[i].rare = piece_availability[i] <= 1;
+                map[i].nobody = piece_availability[i] <= 0;
+            }
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            if (!have(i)) continue;
+            map[i] = ui::MapPiece{};
+            map[i].filled = 1.0;
+        }
+        return map;
     }
 
     void set_resume_identity(const lt::info_hash_t& ih) {
@@ -355,6 +400,7 @@ struct TorrentEngine::Impl {
         long long selected_bytes = static_cast<long long>(ti->total_size());
         if (!resumed_from_state && ti->num_files() > 1 && TerminalInput::is_tty()) {
             pause_torrent();
+            ui::invalidateFrame(); // the picker draws over the screen
             bool was_active = (active_term && active_term->is_active());
             if (was_active) active_term->restore();
 
@@ -412,6 +458,7 @@ struct TorrentEngine::Impl {
         long long free_bytes = get_free_space_bytes(opts.save_path);
         if (free_bytes >= 0 && remaining > 0 && free_bytes < remaining) {
             pause_torrent();
+            ui::invalidateFrame(); // the question draws over the screen
             bool was_active = (active_term && active_term->is_active());
             if (was_active) active_term->restore();
             log_event("Low disk space! Download paused pending confirmation.");
@@ -571,10 +618,18 @@ bool TorrentEngine::loop() {
     ui::enterAltScreen();
     bool force_redraw = true;
     auto last_draw = std::chrono::steady_clock::now() - 2s;
+    const ui::ColorMode color_mode = ui::detectColorMode();
+
+    // The bar and piece map move with every frame. Speeds, ETA and the peer table change
+    // once a second, which keeps the numbers readable.
+    const bool live_screen = ui::stdoutIsTty();
+    auto last_tick = last_draw;
+    ui::DownloadStats slow;
+    std::vector<ui::PeerInfo> peer_rows;
 
     while (impl_->running && !g_sigint) {
         // 1) Process live keyboard controls (non-blocking 100ms poll)
-        KeyEvent ev = term_in.poll_key(force_redraw ? 0 : 100);
+        KeyEvent ev = term_in.poll_key(force_redraw ? 0 : (live_screen && !impl_->seeding && !impl_->user_paused ? kFrameMs : 100));
         if (ev.type == KeyType::Char) {
             char c = static_cast<char>(std::tolower(static_cast<unsigned char>(ev.ch)));
             if (c == 'p') {
@@ -587,10 +642,9 @@ bool TorrentEngine::loop() {
                 }
                 force_redraw = true;
             } else if (c == 'v') {
-                impl_->opts.verbose = !impl_->opts.verbose;
-                impl_->log_event(impl_->opts.verbose ? "Peer table shown." : "Peer table hidden.");
+                impl_->opts.show_peers = !impl_->opts.show_peers;
                 force_redraw = true;
-            } else if (c == 's') {
+            } else if (c == 's' && impl_->opts.show_peers) {
                 impl_->peer_sort_mode = (impl_->peer_sort_mode + 1) % 3;
                 impl_->log_event(std::string("Sorted peers by: ") + impl_->peer_sort_label());
                 force_redraw = true;
@@ -642,17 +696,25 @@ bool TorrentEngine::loop() {
             impl_->last_resume_save = std::chrono::steady_clock::now();
         }
 
-        // 3) Redraw once per second (or immediately after a keypress)
+        // 3) Redraw many times a second while downloading, once a second when little
+        //    changes, and immediately after a keypress
         auto now = std::chrono::steady_clock::now();
-        if (!force_redraw && (now - last_draw < 1s)) {
+        const bool fast = live_screen && !impl_->seeding && !impl_->user_paused;
+        const auto interval = fast ? std::chrono::milliseconds(kFrameMs) : std::chrono::milliseconds(1000);
+        if (!force_redraw && (now - last_draw < interval)) {
             continue;
         }
+        const bool tick = (now - last_tick >= 1s);
+        const bool refresh_peers = tick || force_redraw;
+        if (tick) last_tick = now;
         force_redraw = false;
         last_draw = now;
 
         lt::torrent_status s;
         if (impl_->th.is_valid()) {
-            s = impl_->th.status();
+            lt::status_flags_t what = lt::status_flags_t::all();
+            if (impl_->opts.show_peers) what &= ~lt::torrent_handle::query_pieces;
+            s = impl_->th.status(what);
             if (s.is_finished) impl_->on_download_finished(); // in case the alert was missed
             if (!impl_->running) break;
         }
@@ -662,7 +724,9 @@ bool TorrentEngine::loop() {
         if (impl_->th.is_valid()) {
             // Smooth download speed for a steady ETA (EMA)
             double cur_bps = static_cast<double>(s.download_rate);
-            if (cur_bps > 0.0) {
+            if (!tick) {
+                // keep the once-a-second average
+            } else if (cur_bps > 0.0) {
                 impl_->smoothed_down_bps = (impl_->smoothed_down_bps <= 0.0)
                                                ? cur_bps
                                                : (0.7 * impl_->smoothed_down_bps + 0.3 * cur_bps);
@@ -696,11 +760,18 @@ bool TorrentEngine::loop() {
             }
             stats.done_bytes = static_cast<long long>(s.total_wanted_done);
             stats.total_bytes = static_cast<long long>(s.total_wanted);
-            stats.down_kBps = static_cast<double>(s.download_rate) / 1024.0;
-            stats.up_kBps = static_cast<double>(s.upload_rate) / 1024.0;
-            stats.eta_seconds = eta_seconds;
-            stats.seeders = s.num_seeds;
-            stats.peers = s.num_peers;
+            if (tick) {
+                slow.down_kBps = static_cast<double>(s.download_rate) / 1024.0;
+                slow.up_kBps = static_cast<double>(s.upload_rate) / 1024.0;
+                slow.eta_seconds = eta_seconds;
+                slow.seeders = s.num_seeds;
+                slow.peers = s.num_peers;
+            }
+            stats.down_kBps = slow.down_kBps;
+            stats.up_kBps = slow.up_kBps;
+            stats.eta_seconds = slow.eta_seconds;
+            stats.seeders = slow.seeders;
+            stats.peers = slow.peers;
             stats.dlimit_bps = impl_->opts.dlimit_bps;
             stats.ulimit_bps = impl_->opts.ulimit_bps;
             stats.seeding = impl_->seeding;
@@ -713,61 +784,68 @@ bool TorrentEngine::loop() {
             ui::showDownloadStatus(stats);
 
             // Budget terminal height so header + progress bar NEVER scroll off the top
-            int term_rows = get_terminal_size().rows;
+            const TerminalSize term = get_terminal_size();
+            int term_rows = term.rows;
             int max_events = (term_rows < 24) ? 2 : 4;
-            int event_lines = impl_->event_log.empty()
+            if (!impl_->opts.show_peers && term_rows < 30) max_events = 0; // the map needs the room
+            int event_lines = (impl_->event_log.empty() || max_events == 0)
                                   ? 0
                                   : (2 + std::min(static_cast<int>(impl_->event_log.size()), max_events));
             // Banner(1) + Progress block(9) + Events + Controls(2) + Peer header/blank/more(5)
             int fixed_rows = 1 + 9 + event_lines + 2 + 5;
             int max_peer_rows = std::clamp(term_rows - fixed_rows, 0, 20);
 
-            if (impl_->opts.verbose) {
-                std::vector<lt::peer_info> peers;
-                impl_->th.get_peer_info(peers);
-                std::vector<ui::PeerInfo> out;
-                out.reserve(peers.size());
-                for (auto const& p : peers) {
-                    ui::PeerInfo pi;
-                    const lt::tcp::endpoint endpoint = peer_endpoint(p);
-                    pi.ip = endpoint.address().to_string();
-                    pi.port = endpoint.port();
+            if (impl_->opts.show_peers) {
+                if (refresh_peers) {
+                    std::vector<lt::peer_info> peers;
+                    impl_->th.get_peer_info(peers);
+                    std::vector<ui::PeerInfo> out;
+                    out.reserve(peers.size());
+                    for (auto const& p : peers) {
+                        ui::PeerInfo pi;
+                        const lt::tcp::endpoint endpoint = peer_endpoint(p);
+                        pi.ip = endpoint.address().to_string();
+                        pi.port = endpoint.port();
 
-                    #if defined(PS_PROGRESS_PPM)
-                    pi.progress = p.progress_ppm / 10000.0f;
-                    #else
-                    if constexpr (std::is_member_object_pointer<decltype(&lt::peer_info::progress)>::value) {
-                        pi.progress = static_cast<float>(p.progress * 100.0f);
-                    } else {
+                        #if defined(PS_PROGRESS_PPM)
                         pi.progress = p.progress_ppm / 10000.0f;
+                        #else
+                        if constexpr (std::is_member_object_pointer<decltype(&lt::peer_info::progress)>::value) {
+                            pi.progress = static_cast<float>(p.progress * 100.0f);
+                        } else {
+                            pi.progress = p.progress_ppm / 10000.0f;
+                        }
+                        #endif
+
+                        pi.down_kBps = static_cast<int>(p.down_speed / 1024);
+                        pi.up_kBps = static_cast<int>(p.up_speed / 1024);
+                        pi.choked = static_cast<bool>(p.flags & lt::peer_info::choked);
+                        pi.interested = static_cast<bool>(p.flags & lt::peer_info::interesting);
+                        out.push_back(pi);
                     }
-                    #endif
 
-                    pi.down_kBps = static_cast<int>(p.down_speed / 1024);
-                    pi.up_kBps = static_cast<int>(p.up_speed / 1024);
-                    pi.choked = static_cast<bool>(p.flags & lt::peer_info::choked);
-                    pi.interested = static_cast<bool>(p.flags & lt::peer_info::interesting);
-                    out.push_back(pi);
+                    if (impl_->peer_sort_mode == 1) {
+                        std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                            return a.progress > b.progress;
+                        });
+                    } else if (impl_->peer_sort_mode == 2) {
+                        std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                            return a.up_kBps > b.up_kBps;
+                        });
+                    } else {
+                        std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
+                            return a.down_kBps > b.down_kBps;
+                        });
+                    }
+                    peer_rows = std::move(out);
                 }
-
-                if (impl_->peer_sort_mode == 1) {
-                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
-                        return a.progress > b.progress;
-                    });
-                } else if (impl_->peer_sort_mode == 2) {
-                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
-                        return a.up_kBps > b.up_kBps;
-                    });
-                } else {
-                    std::sort(out.begin(), out.end(), [](const ui::PeerInfo& a, const ui::PeerInfo& b) {
-                        return a.down_kBps > b.down_kBps;
-                    });
-                }
-
-                ui::showPeers(out, s.num_peers, true, max_peer_rows);
+                ui::showPeers(peer_rows, max_peer_rows);
             } else {
-                std::vector<ui::PeerInfo> empty;
-                ui::showPeers(empty, s.num_peers, false, 0);
+                // Banner(1) + Progress block(9) + Events + Controls(2) + Map header
+                int map_rows = term_rows - (1 + 9 + event_lines + 2 + ui::kPieceMapHeaderRows);
+                std::vector<ui::MapPiece> pieces;
+                if (ui::pieceMapFits(term.cols, map_rows)) pieces = impl_->collect_pieces(s, tick);
+                std::cout << ui::renderPieceMap(pieces, term.cols, map_rows, color_mode);
             }
 
             ui::showEventLog(impl_->event_log, max_events);
@@ -781,8 +859,6 @@ bool TorrentEngine::loop() {
             stats.dlimit_bps = impl_->opts.dlimit_bps;
             stats.ulimit_bps = impl_->opts.ulimit_bps;
             ui::showDownloadStatus(stats);
-            std::vector<ui::PeerInfo> empty;
-            ui::showPeers(empty, 0, impl_->opts.verbose);
             ui::showEventLog(impl_->event_log);
             impl_->print_live_controls();
             ui::endFrame();

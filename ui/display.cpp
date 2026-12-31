@@ -1,5 +1,6 @@
 #include "display.hpp"
 #include "../src/config.h"
+#include "../src/terminal_size.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -69,6 +70,19 @@ std::size_t displayWidth(const std::string& s) {
         if ((c & 0xC0) != 0x80) ++width;
     }
     return width;
+}
+
+// Cut text to a display width, so a long line cannot wrap and push the header off screen
+std::string fitWidth(const std::string& s, int max_width) {
+    const std::size_t limit = static_cast<std::size_t>(std::max(4, max_width));
+    if (displayWidth(s) <= limit) return s;
+    std::string out;
+    std::size_t width = 0;
+    for (char c : s) {
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80 && ++width > limit - 3) break;
+        out.push_back(c);
+    }
+    return out + "...";
 }
 
 void drawBox(const std::string& title, const std::vector<std::string>& lines) {
@@ -147,6 +161,7 @@ void enterAltScreen() {
     // Switch to alternate screen buffer and hide cursor (zero scrollback clutter & flicker)
     std::cout << "\033[?1049h\033[?25l\033[2J\033[H" << std::flush;
     g_in_alt_screen = true;
+    invalidateFrame();
 }
 
 void leaveAltScreen() {
@@ -155,13 +170,79 @@ void leaveAltScreen() {
     g_in_alt_screen = false;
 }
 
+namespace {
+
+std::ostringstream g_frame;
+std::streambuf* g_real_output = nullptr; // set while a frame is being collected
+std::vector<std::string> g_last_frame;
+int g_last_cols = 0;
+int g_last_rows = 0;
+std::chrono::steady_clock::time_point g_last_full{};
+
+std::vector<std::string> splitLines(const std::string& text) {
+    std::vector<std::string> lines;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        std::size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    return lines;
+}
+
+} // namespace
+
+std::string bannerLine(int cols) {
+    const std::string title = " tor_to_me Torrent Client ";
+    const int width = std::min(cols, progressLineWidth(cols));
+    const int fill = std::max(0, width - static_cast<int>(title.size()));
+    return "\033[36m" + std::string(static_cast<std::size_t>(fill / 2), '=') + title
+         + std::string(static_cast<std::size_t>(fill - fill / 2), '=') + "\033[0m";
+}
+
 void beginFrame() {
-    // Move to top-left and overwrite lines cleanly; endFrame() erases anything below
-    std::cout << "\033[H\033[2K\033[36m==================== tor_to_me Torrent Client ====================\033[0m\n";
+    if (!g_real_output) {
+        g_frame.str("");
+        g_real_output = std::cout.rdbuf(g_frame.rdbuf());
+    }
+    std::cout << "\033[2K" << bannerLine(get_terminal_size().cols) << "\n";
 }
 
 void endFrame() {
-    std::cout << "\033[J" << std::flush;
+    if (!g_real_output) return;
+    std::cout.rdbuf(g_real_output);
+    g_real_output = nullptr;
+
+    const TerminalSize size = get_terminal_size();
+    std::vector<std::string> lines = splitLines(g_frame.str());
+    // Never write past the bottom, which would scroll the header away
+    if (lines.size() > static_cast<std::size_t>(size.rows)) lines.resize(static_cast<std::size_t>(size.rows));
+
+    // Now and then send everything, to repair a screen disturbed from outside
+    const auto now = std::chrono::steady_clock::now();
+    const bool full = g_last_frame.empty() || size.cols != g_last_cols || size.rows != g_last_rows ||
+                      now - g_last_full >= std::chrono::seconds(5);
+    std::string out;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (!full && i < g_last_frame.size() && lines[i] == g_last_frame[i]) continue;
+        out += "\033[" + std::to_string(i + 1) + ";1H" + lines[i];
+    }
+    if ((full || lines.size() < g_last_frame.size()) && lines.size() < static_cast<std::size_t>(size.rows)) {
+        out += "\033[" + std::to_string(lines.size() + 1) + ";1H\033[J";
+    }
+    if (!out.empty()) {
+        // Mode 2026 makes the terminal show the whole update at once; others ignore it
+        std::cout << "\033[?2026h" << out << "\033[?2026l" << std::flush;
+    }
+    if (full) g_last_full = now;
+    g_last_frame = std::move(lines);
+    g_last_cols = size.cols;
+    g_last_rows = size.rows;
+}
+
+void invalidateFrame() {
+    g_last_frame.clear();
 }
 
 void clear() {
@@ -217,7 +298,7 @@ bool promptLegalNotice() {
 std::string promptTorrentSource() {
     while (true) {
         std::cout << "\n";
-        drawBox("Step 1/3 · Magnet Link or .torrent File", {
+        drawBox("Step 1/2 · Magnet Link or .torrent File", {
             "Paste a magnet link (magnet:?xt=...) or a .torrent file path.",
             "Tip: you can drag and drop a .torrent file into the terminal.",
             "Type 'q' and press Enter to quit."
@@ -254,7 +335,7 @@ std::string promptTorrentSource() {
 std::string promptDownloadPath(const std::string& default_path,
                                long long free_space_bytes,
                                bool show_step) {
-    std::string title = show_step ? "Step 2/3 · Download Location" : "Download Location";
+    std::string title = show_step ? "Step 2/2 · Download Location" : "Download Location";
     std::string default_line = "  " + default_path;
     if (free_space_bytes >= 0) {
         default_line += "  (" + formatBytes(free_space_bytes) + " free)";
@@ -286,48 +367,6 @@ std::string promptDownloadPath(const std::string& default_path,
     return expanded.empty() ? default_path : expanded;
 }
 
-int promptShowPeers(bool show_step, bool default_yes) {
-    std::string title = show_step ? "Step 3/3 · Live Peer List" : "Live Peer List";
-    std::string hint = default_yes
-        ? "Show the live peer table during download? [Y/n]"
-        : "Show the live peer table during download? [y/N]";
-    std::string sub = default_yes
-        ? "Press Enter for Yes (default), or type 'n' to hide."
-        : "Press Enter for No (default), or type 'y' to show.";
-
-    while (true) {
-        std::cout << "\n";
-        drawBox(title, {hint, sub});
-
-        std::cout << DIM << "(type 'q' to quit)" << RESET << "\n";
-        std::cout << BOLD << GREEN << "› " << RESET << std::flush;
-
-        std::string input;
-        if (!std::getline(std::cin, input)) {
-            return -1;
-        }
-
-        input = trim(std::move(input));
-        std::transform(input.begin(), input.end(), input.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-        if (input.empty()) {
-            return default_yes ? 1 : 0;
-        }
-        if (input == "y" || input == "yes") {
-            return 1;
-        }
-        if (input == "n" || input == "no") {
-            return 0;
-        }
-        if (input == "q" || input == "quit" || input == "exit") {
-            return -1;
-        }
-
-        std::cout << RED << "  Please press Enter, type 'y' (Yes), 'n' (No), or 'q' to quit." << RESET << "\n";
-    }
-}
-
 bool confirmInsufficientSpace(const std::string& torrent_name,
                               long long required_bytes,
                               long long available_bytes,
@@ -353,12 +392,7 @@ void showDownloadStatus(const DownloadStats& stats) {
     renderProgressBar(stats);
 }
 
-void showPeers(const std::vector<PeerInfo>& peers, int total_peers, bool table_enabled, int max_rows) {
-    if (!table_enabled) {
-        std::cout << "\033[2K\n\033[2KPeers: " << (total_peers >= 0 ? total_peers : 0)
-                  << " (peer table hidden)\n";
-        return;
-    }
+void showPeers(const std::vector<PeerInfo>& peers, int max_rows) {
     if (peers.empty()) {
         std::cout << "\033[2K\n\033[2KActive Peers: waiting for peers...\n";
         return;
@@ -373,7 +407,7 @@ void showEventLog(const std::deque<std::string>& events, int max_items) {
                             ? (events.size() - static_cast<std::size_t>(max_items))
                             : 0;
     for (std::size_t i = start; i < events.size(); ++i) {
-        std::cout << "\033[2K" << DIM << "  • " << events[i] << RESET << "\n";
+        std::cout << "\033[2K" << DIM << "  • " << fitWidth(events[i], get_terminal_size().cols - 5) << RESET << "\n";
     }
 }
 
