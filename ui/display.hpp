@@ -26,8 +26,14 @@ bool stdoutIsTty();
 void init();
 void enterAltScreen();
 void leaveAltScreen();
+// The title line, as wide as the progress bar line and piece map below it
+std::string bannerLine(int cols);
+// Everything printed between beginFrame() and endFrame() is collected, and only the
+// lines that differ from the previous frame are sent to the terminal.
 void beginFrame();
 void endFrame();
+// Call after anything else has drawn on the screen: the next frame is sent in full
+void invalidateFrame();
 void clear();
 void shutdown();
 // Windows only: if the app was opened by double-click, wait for Enter so the
@@ -41,8 +47,6 @@ std::string promptTorrentSource();
 std::string promptDownloadPath(const std::string& default_path,
                                long long free_space_bytes = -1,
                                bool show_step = true);
-// Returns 1 = yes, 0 = no, -1 = cancelled
-int promptShowPeers(bool show_step = true, bool default_yes = true);
 // Warn when torrent exceeds free disk space (returns true to continue anyway)
 bool confirmInsufficientSpace(const std::string& torrent_name,
                               long long required_bytes,
@@ -52,10 +56,7 @@ bool confirmInsufficientSpace(const std::string& torrent_name,
 // displays
 void showDownloadStatus(const DownloadStats& stats);
 
-void showPeers(const std::vector<PeerInfo>& peers,
-               int total_peers = -1,
-               bool table_enabled = true,
-               int max_rows = 20);
+void showPeers(const std::vector<PeerInfo>& peers, int max_rows = 20);
 void showEventLog(const std::deque<std::string>& events, int max_items = 4);
 
 // print final summary

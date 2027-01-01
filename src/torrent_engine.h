@@ -9,7 +9,7 @@
 struct EngineOptions {
     int ulimit_bps = 0; // bytes/sec (0 = unlimited)
     int dlimit_bps = 0; // bytes/sec (0 = unlimited)
-    bool verbose = true;
+    bool show_peers = false; // peer table instead of the piece map
     bool notify_on_finish = true;
     bool seed_after_finish = true; // keep sharing until the user stops it
     std::string save_path;

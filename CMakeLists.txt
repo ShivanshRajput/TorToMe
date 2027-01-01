@@ -34,6 +34,7 @@ add_executable(tor_to_me
     ui/file_selector.cpp
     ui/progress_bar.cpp
     ui/peer_table.cpp
+    ui/piece_map.cpp
 )
 
 target_include_directories(tor_to_me
@@ -72,6 +73,15 @@ if(MSVC)
     # Ship the Visual C++ runtime next to the app, as many PCs do not have it
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION bin)
     include(InstallRequiredSystemLibraries)
+endif()
+
+# Developer tool: try piece map styles with made-up data (not installed)
+option(BUILD_PIECE_MAP_DEMO "Build the piece map style demo" OFF)
+if(BUILD_PIECE_MAP_DEMO)
+    add_executable(piece_map_demo tools/piece_map_demo.cpp
+        ui/display.cpp ui/peer_table.cpp ui/piece_map.cpp ui/progress_bar.cpp
+        src/config.cpp src/terminal_input.cpp src/terminal_size.cpp)
+    target_include_directories(piece_map_demo PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/ui)
 endif()
 
 install(TARGETS tor_to_me RUNTIME DESTINATION bin)
