@@ -1,5 +1,5 @@
 ; Inno Setup script. Built by .github/workflows/release.yml:
-;   ISCC /DAppVersion=0.2.0 /DSourceDir=<folder with the app> /DOutputDir=<folder> TorToMe.iss
+;   ISCC /DAppVersion=0.3.0 /DSourceDir=<folder with the app> /DOutputDir=<folder> TorToMe.iss
 #ifndef AppVersion
   #error AppVersion is required
 #endif

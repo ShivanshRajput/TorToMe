@@ -47,6 +47,8 @@ The libraries stay installed, because other apps may use them.
 
 </details>
 
+Prefer a ready-made package? The [latest release](https://github.com/ShivanshRajput/TorToMe/releases/latest) has downloads for Ubuntu, Debian, Fedora (Intel/AMD and ARM) and Macs with Apple Silicon.
+
 Prefer Docker or building it yourself? See [Other ways to install](#other-ways-to-install).
 
 ## Windows

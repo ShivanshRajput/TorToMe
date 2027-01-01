@@ -36,104 +36,80 @@ jobs:
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-  linux-deb:
-    name: Linux DEB (${{ matrix.os }})
+  linux:
+    name: Linux (${{ matrix.label }} ${{ matrix.arch }})
     needs: version
-    runs-on: ${{ matrix.os }}
+    # Built and tested in containers, on a machine with the same kind of processor
+    runs-on: ${{ (matrix.arch == 'arm64' || matrix.arch == 'aarch64') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            label: ubuntu24.04
-          - os: ubuntu-22.04
-            label: ubuntu22.04
+          - { label: ubuntu22.04, image: "ubuntu:22.04", type: deb, arch: amd64 }
+          - { label: ubuntu22.04, image: "ubuntu:22.04", type: deb, arch: arm64 }
+          - { label: ubuntu24.04, image: "ubuntu:24.04", type: deb, arch: amd64 }
+          - { label: ubuntu24.04, image: "ubuntu:24.04", type: deb, arch: arm64 }
+          - { label: ubuntu26.04, image: "ubuntu:26.04", type: deb, arch: amd64 }
+          - { label: ubuntu26.04, image: "ubuntu:26.04", type: deb, arch: arm64 }
+          - { label: debian13, image: "debian:13", type: deb, arch: amd64 }
+          - { label: debian13, image: "debian:13", type: deb, arch: arm64 }
+          - { label: fedora, image: "fedora:latest", type: rpm, arch: x86_64 }
+          - { label: fedora, image: "fedora:latest", type: rpm, arch: aarch64 }
+    env:
+      FILE: dist/TorToMe-${{ needs.version.outputs.version }}-${{ matrix.label }}-${{ matrix.arch }}.${{ matrix.type }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config \
-            libboost-program-options-dev libtorrent-rasterbar-dev
+      - name: Build the package
+        run: docker run --rm -v "$PWD:/src" -w /src "${{ matrix.image }}" sh packaging/linux/build.sh "$FILE"
 
-      - name: Configure & Build
+      - name: Install and run it on a clean system
         run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j
-
-      - name: Smoke test
-        run: ./build/tor_to_me --help
-
-      - name: Package (.deb)
-        run: |
-          cpack -G DEB --config build/CPackConfig.cmake -B dist
-          mv dist/*.deb "dist/TorToMe-${{ needs.version.outputs.version }}-${{ matrix.label }}-amd64.deb"
-
-      - name: Test the package
-        run: |
-          sudo apt-get install -y ./dist/*.deb
-          test "$(/usr/bin/tor_to_me --version)" = "TorToMe ${{ needs.version.outputs.version }}"
+          docker run --rm -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" \
+            sh packaging/linux/test.sh "$FILE" "${{ needs.version.outputs.version }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TorToMe-${{ needs.version.outputs.version }}-${{ matrix.label }}
-          path: dist/*.deb
-
-  linux-rpm:
-    name: Linux RPM (Fedora)
-    needs: version
-    runs-on: ubuntu-24.04
-    container: fedora:latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: |
-          dnf install -y gcc-c++ cmake pkgconf rpm-build \
-            boost-devel rb_libtorrent-devel
-
-      - name: Configure & Build
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j
-
-      - name: Smoke test
-        run: ./build/tor_to_me --help
-
-      - name: Package (.rpm)
-        run: |
-          cpack -G RPM --config build/CPackConfig.cmake -B dist
-          mv dist/*.rpm "dist/TorToMe-${{ needs.version.outputs.version }}-fedora-x86_64.rpm"
-
-      - name: Test the package
-        run: |
-          dnf install -y ./dist/*.rpm
-          test "$(/usr/bin/tor_to_me --version)" = "TorToMe ${{ needs.version.outputs.version }}"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: TorToMe-${{ needs.version.outputs.version }}-fedora
-          path: dist/*.rpm
+          name: TorToMe-${{ matrix.label }}-${{ matrix.arch }}
+          path: ${{ env.FILE }}
+          if-no-files-found: error
 
   macos:
-    name: macOS (Homebrew)
+    name: macOS (Apple Silicon)
     needs: version
-    runs-on: macos-latest
+    # The app needs at least the macOS version it is built on, so use an older one
+    runs-on: macos-15
+    env:
+      FILE: dist/TorToMe-${{ needs.version.outputs.version }}-macos-arm64.tar.gz
     steps:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: brew install cmake pkg-config boost libtorrent-rasterbar
+        run: brew install cmake pkg-config boost libtorrent-rasterbar dylibbundler
 
       - name: Configure & Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j
 
-      - name: Smoke test
-        run: ./build/tor_to_me --help
+      - name: Package (.tar.gz)
+        run: sh packaging/macos/package.sh "$FILE"
+
+      - name: Test the package without Homebrew's libraries
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$FILE" -C "$RUNNER_TEMP/app"
+          sudo mv "$(brew --prefix)/opt" "$(brew --prefix)/opt-hidden"
+          sudo mv "$(brew --prefix)/Cellar" "$(brew --prefix)/Cellar-hidden"
+          sh packaging/test-app.sh "$RUNNER_TEMP/app/TorToMe/tor_to_me" "${{ needs.version.outputs.version }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorToMe-macos-arm64
+          path: ${{ env.FILE }}
+          if-no-files-found: error
 
   windows:
     name: Windows (x64 via vcpkg)
@@ -292,7 +268,7 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, linux-deb, linux-rpm, macos, windows, docker, install-script]
+    needs: [version, linux, macos, windows, docker, install-script]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -308,7 +284,7 @@ jobs:
           (cd release-assets && sha256sum TorToMe-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
           sed 's/@VERSION@/${{ needs.version.outputs.version }}/g' packaging/release-notes.md > notes.md
           # Every file the notes mention must really be attached
-          grep -o 'TorToMe-[^`]*' notes.md | grep -E '\.(exe|zip|deb|rpm)$' | while read -r f; do
+          grep -o 'TorToMe-[^`]*' notes.md | grep -E '\.(exe|zip|deb|rpm|tar\.gz)$' | while read -r f; do
             test -f "release-assets/$f" || { echo "Missing: $f" >&2; exit 1; }
           done
 
