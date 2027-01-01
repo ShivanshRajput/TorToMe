@@ -32,18 +32,11 @@ magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&t
 ```
 
 <details>
-<summary><b>What does the installer do, and how do I uninstall?</b></summary>
+<summary><b>What does the installer do?</b></summary>
 
 [`install.sh`](install.sh) installs the needed build tools and libraries if they are missing (it may ask for your password), builds the app, and copies it to `~/.local`. It works on Ubuntu, Debian, Fedora, Arch and similar systems, and on macOS with [Homebrew](https://brew.sh). You can read the script before running it.
 
-To uninstall the app and its saved state (your downloads are not touched):
-
-```bash
-rm -rf ~/.local/bin/tor_to_me ~/.local/share/doc/tor_to_me \
-  ~/.local/state/tor_to_me ~/Library/Caches/tor_to_me
-```
-
-The libraries stay installed, because other apps may use them.
+To remove the app later, see [Uninstall](#uninstall).
 
 </details>
 
@@ -194,6 +187,40 @@ The compiled binary is `./build/tor_to_me`.
 To install system-wide:
 ```bash
 sudo cmake --install build
+```
+
+---
+
+## Uninstall
+
+Close the app first. **Your downloaded files are never removed.**
+
+### Linux & macOS
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ShivanshRajput/TorToMe/main/uninstall.sh | sh
+```
+
+[`uninstall.sh`](uninstall.sh) works whether you used the install command, a `.deb` or `.rpm` package, or `sudo cmake --install`. It may ask for your password. It removes the app and its saved data, which is the progress of unfinished downloads and your accepted notice. The libraries stay installed, because other apps may use them.
+
+| To | Put this before `sh` at the end of the command |
+| :--- | :--- |
+| Keep your saved data, for example to reinstall later | `KEEP_DATA=1` |
+| Uninstall from a folder you chose with `PREFIX` | `PREFIX=/that/folder` |
+
+If you use the macOS download (`.tar.gz`), also delete its `TorToMe` folder.
+
+### Windows
+
+Open **Settings → Apps → Installed apps**, find **TorToMe** and choose **Uninstall**. This removes the saved data too.
+
+For the portable version, delete its folder and `%LOCALAPPDATA%\tor_to_me`.
+
+### Docker
+
+```bash
+docker rmi tor_to_me
+docker volume rm tor_to_me_data
 ```
 
 ---

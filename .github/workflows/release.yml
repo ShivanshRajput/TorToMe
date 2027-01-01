@@ -243,6 +243,15 @@ jobs:
           TOR_TO_ME_SRC="$PWD" PREFIX="$PWD/installed" sh ./install.sh
           ./installed/bin/tor_to_me --help
 
+      - name: Uninstall
+        run: |
+          [ "$(uname -s)" = Darwin ] && data="$HOME/Library/Caches/tor_to_me" || data="$HOME/.local/state/tor_to_me"
+          mkdir -p "$data/resume"
+          PREFIX="$PWD/installed" KEEP_DATA=1 sh ./uninstall.sh
+          test ! -e installed/bin/tor_to_me && test ! -e installed/share/doc/tor_to_me && test -d "$data"
+          PREFIX="$PWD/installed" sh ./uninstall.sh
+          test ! -e "$data"
+
   docker:
     name: Docker image
     runs-on: ubuntu-24.04
