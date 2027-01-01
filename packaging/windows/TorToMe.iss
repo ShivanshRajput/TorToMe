@@ -1,5 +1,5 @@
 ; Inno Setup script. Built by .github/workflows/release.yml:
-;   ISCC /DAppVersion=0.3.0 /DSourceDir=<folder with the app> /DOutputDir=<folder> TorToMe.iss
+;   ISCC /DAppVersion=0.3.1 /DSourceDir=<folder with the app> /DOutputDir=<folder> TorToMe.iss
 #ifndef AppVersion
   #error AppVersion is required
 #endif
@@ -27,6 +27,11 @@ UninstallDisplayIcon={app}\tor_to_me.exe
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=tor_to_me.ico
+; One picture per screen scaling (100%, 150%, 200%)
+WizardImageFile=wizard-100.bmp,wizard-150.bmp,wizard-200.bmp
+WizardSmallImageFile=wizard-small-100.bmp,wizard-small-150.bmp,wizard-small-200.bmp
+DisableWelcomePage=no
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; Flags: unchecked

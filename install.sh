@@ -74,6 +74,13 @@ main() {
     say "Building (this can take a minute)"
     cmake --build "$tmp/build" -j2
     cmake --install "$tmp/build" --prefix "$prefix" >/dev/null
+    # The app menu may not search this folder for programs, so give it the full path
+    menu="$prefix/share/applications/tor_to_me.desktop"
+    if [ -f "$menu" ]; then
+        grep -v '^Exec=' "$menu" >"$tmp/menu"
+        printf 'Exec="%s"\n' "$prefix/bin/tor_to_me" >>"$tmp/menu"
+        cat "$tmp/menu" >"$menu"
+    fi
     "$prefix/bin/tor_to_me" --help >/dev/null || die "the installed app does not start."
 
     say "Installed: $prefix/bin/tor_to_me"

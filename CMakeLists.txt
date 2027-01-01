@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(tor_to_me VERSION 0.3.0 LANGUAGES CXX)
+project(tor_to_me VERSION 0.3.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -86,6 +86,14 @@ endif()
 
 install(TARGETS tor_to_me RUNTIME DESTINATION bin)
 install(FILES README.md LICENCE.md THIRD_PARTY_LICENSES.md DESTINATION share/doc/tor_to_me)
+if(UNIX AND NOT APPLE)
+    # App menu entry and logo
+    install(FILES packaging/linux/tor_to_me.desktop DESTINATION share/applications)
+    foreach(size 16 24 32 48 64 128 256 512)
+        install(FILES assets/icons/${size}.png
+            DESTINATION share/icons/hicolor/${size}x${size}/apps RENAME tor_to_me.png)
+    endforeach()
+endif()
 
 # Packaging (CPack): DEB (Debian/Ubuntu), RPM (Fedora/RHEL), TGZ, ZIP
 set(CPACK_PACKAGE_NAME "tor_to_me")
@@ -113,6 +121,12 @@ if(UNIX AND NOT APPLE)
     set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
     set(CPACK_RPM_PACKAGE_AUTOREQ ON)
     set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+    # Shared folders that belong to the system, not to this package
+    set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION /usr/share/applications /usr/share/icons /usr/share/icons/hicolor)
+    foreach(size 16 24 32 48 64 128 256 512)
+        list(APPEND CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+            /usr/share/icons/hicolor/${size}x${size} /usr/share/icons/hicolor/${size}x${size}/apps)
+    endforeach()
 elseif(WIN32)
     set(CPACK_GENERATOR "ZIP")
 else()

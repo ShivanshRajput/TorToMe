@@ -9,6 +9,10 @@ case "$1" in
 esac
 sh packaging/test-app.sh /usr/bin/tor_to_me "$2"
 
+test -f /usr/share/applications/tor_to_me.desktop
+test -f /usr/share/icons/hicolor/256x256/apps/tor_to_me.png
+
 # The uninstall script must remove the package too
 sh uninstall.sh
 test ! -e /usr/bin/tor_to_me
+test ! -e /usr/share/applications/tor_to_me.desktop

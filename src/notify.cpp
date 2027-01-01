@@ -52,7 +52,7 @@ void notify_download_finished() {
     if ((!display || !*display) && (!wayland || !*wayland)) {
         return;
     }
-    std::vector<std::string> args = {"notify-send", "tor_to_me", "Your download is complete."};
+    std::vector<std::string> args = {"notify-send", "--icon=tor_to_me", "tor_to_me", "Your download is complete."};
     spawn_detached_or_wait("notify-send", args);
 #endif
 }

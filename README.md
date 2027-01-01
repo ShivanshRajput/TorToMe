@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="TorToMe logo" width="200">
+</p>
+
 # tor_to_me — Terminal BitTorrent Client
 
 ![License](https://img.shields.io/badge/license-MIT-green) ![C++17](https://img.shields.io/badge/C%2B%2B-17-blue)
@@ -34,7 +38,7 @@ magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&t
 <details>
 <summary><b>What does the installer do?</b></summary>
 
-[`install.sh`](install.sh) installs the needed build tools and libraries if they are missing (it may ask for your password), builds the app, and copies it to `~/.local`. It works on Ubuntu, Debian, Fedora, Arch and similar systems, and on macOS with [Homebrew](https://brew.sh). You can read the script before running it.
+[`install.sh`](install.sh) installs the needed build tools and libraries if they are missing (it may ask for your password), builds the app, and copies it to `~/.local`. On Linux it also adds TorToMe to your app menu. It works on Ubuntu, Debian, Fedora, Arch and similar systems, and on macOS with [Homebrew](https://brew.sh). You can read the script before running it.
 
 To remove the app later, see [Uninstall](#uninstall).
 

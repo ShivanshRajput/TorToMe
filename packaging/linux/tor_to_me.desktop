@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TorToMe
+GenericName=BitTorrent Client
+Comment=Download and share torrents in the terminal
+Icon=tor_to_me
+Terminal=true
+Categories=Network;FileTransfer;P2P;
+Keywords=torrent;magnet;download;
+Exec=tor_to_me

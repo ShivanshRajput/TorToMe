@@ -1,11 +1,14 @@
+<img src="https://raw.githubusercontent.com/ShivanshRajput/TorToMe/main/assets/logo.png" alt="TorToMe logo" width="120">
+
 TorToMe is a small BitTorrent client for the terminal: paste a magnet link, pick your files, done.
 
 ## New in this version
 
-- **Live piece map:** see which parts of the torrent you have, which are arriving and which are rare. Press `v` for the peer table.
-- **Much smoother screen:** updates up to 20 times a second instead of once.
-- **Simpler setup:** just the link and the folder.
-- **More downloads:** macOS, Debian, Ubuntu 26.04, and ARM computers such as the Raspberry Pi (64-bit).
+- **A logo:** on the Windows app, its installer and shortcuts, and in Linux notifications.
+- **Linux app menu:** TorToMe now appears there, and opens in a terminal.
+- **Easy uninstall:** [one command](https://github.com/ShivanshRajput/TorToMe#uninstall) on Linux and macOS.
+
+Since 0.3.0: a live piece map (press `v` for peers), a much smoother screen, and downloads for macOS, Debian, Ubuntu 26.04 and ARM computers.
 
 ## Download
 

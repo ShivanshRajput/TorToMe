@@ -32,6 +32,16 @@ remove() {
     removed=1
 }
 
+# Removes the app, its docs, app menu entry and logo from one install folder
+remove_app() {
+    remove "$1/bin/tor_to_me"
+    remove "$1/share/doc/tor_to_me"
+    remove "$1/share/applications/tor_to_me.desktop"
+    for icon in "$1"/share/icons/hicolor/*/apps/tor_to_me.png; do
+        remove "$icon"
+    done
+}
+
 main() {
     case "$(uname -s)" in
         Linux) data="${XDG_STATE_HOME:-${HOME:?}/.local/state}/tor_to_me" ;;
@@ -58,12 +68,10 @@ main() {
     fi
 
     if [ -n "${PREFIX:-}" ]; then
-        remove "$PREFIX/bin/tor_to_me"
-        remove "$PREFIX/share/doc/tor_to_me"
+        remove_app "$PREFIX"
     else
         for prefix in "$HOME/.local" /usr/local; do
-            remove "$prefix/bin/tor_to_me"
-            remove "$prefix/share/doc/tor_to_me"
+            remove_app "$prefix"
         done
     fi
 

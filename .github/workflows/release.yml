@@ -251,6 +251,7 @@ jobs:
           test ! -e installed/bin/tor_to_me && test ! -e installed/share/doc/tor_to_me && test -d "$data"
           PREFIX="$PWD/installed" sh ./uninstall.sh
           test ! -e "$data"
+          test -z "$(find installed -type f)"
 
   docker:
     name: Docker image
